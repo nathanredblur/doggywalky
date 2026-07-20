@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { consumoPaseo, estadoCuenta, saldoCliente } from "@/domain/saldo";
-import type { Movimiento } from "@/domain/types";
+import {
+  construirSnapshot,
+  consumoPaseo,
+  estadoCuenta,
+  saldoCliente,
+} from "@/domain/saldo";
+import type { Cliente, Movimiento } from "@/domain/types";
 
 function mov(
   overrides: Partial<Movimiento> & { tipo: Movimiento["tipo"] },
@@ -72,5 +77,52 @@ describe("estadoCuenta", () => {
 
   it("3 => al_dia", () => {
     expect(estadoCuenta(3)).toBe("al_dia");
+  });
+});
+
+describe("construirSnapshot", () => {
+  const cliente: Cliente = {
+    id: "c1",
+    nombre: "Ana García",
+    activo: true,
+    creadoEn: "2026-01-01T00:00:00Z",
+  };
+
+  it("retorna los 10 movimientos más recientes en orden descendente", () => {
+    const movs: Movimiento[] = Array.from({ length: 12 }, (_, i) =>
+      mov({
+        tipo: "horas_agregadas",
+        horas: 1,
+        fechaHora: `2026-07-${String(i + 1).padStart(2, "0")}T10:00:00Z`,
+      }),
+    );
+    const ahora = "2026-07-20T12:00:00Z";
+    const snapshot = construirSnapshot(cliente, 12, movs, ahora);
+
+    expect(snapshot.movimientosRecientes).toHaveLength(10);
+    // newest first: july 12 > july 11 > ... > july 3
+    expect(snapshot.movimientosRecientes[0]?.fechaHora).toBe("2026-07-12T10:00:00Z");
+    expect(snapshot.movimientosRecientes[9]?.fechaHora).toBe("2026-07-03T10:00:00Z");
+  });
+
+  it("estado refleja el signo del saldo", () => {
+    const ahora = "2026-07-20T12:00:00Z";
+    const snapshotMora = construirSnapshot(cliente, -1, [], ahora);
+    expect(snapshotMora.estado).toBe("mora");
+
+    const snapshotAlDia = construirSnapshot(cliente, 5, [], ahora);
+    expect(snapshotAlDia.estado).toBe("al_dia");
+  });
+
+  it("actualizadoEn es el ahora pasado", () => {
+    const ahora = "2026-07-20T15:30:00Z";
+    const snapshot = construirSnapshot(cliente, 0, [], ahora);
+    expect(snapshot.actualizadoEn).toBe(ahora);
+  });
+
+  it("nombre viene del cliente", () => {
+    const ahora = "2026-07-20T12:00:00Z";
+    const snapshot = construirSnapshot(cliente, 0, [], ahora);
+    expect(snapshot.nombre).toBe("Ana García");
   });
 });
