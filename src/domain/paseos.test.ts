@@ -4,17 +4,7 @@ import {
   paseosActivos,
   tienePaseoActivo,
 } from "@/domain/paseos";
-import type { Movimiento } from "@/domain/types";
-
-function mov(overrides: Partial<Movimiento> & { tipo: Movimiento["tipo"] }): Movimiento {
-  return {
-    id: crypto.randomUUID(),
-    fechaHora: "2026-07-01T10:00:00Z",
-    clienteId: "c1",
-    horas: 0,
-    ...overrides,
-  };
-}
+import { mov } from "@/domain/test-utils";
 
 describe("esPaseoActivo", () => {
   it("paseo con inicio y sin fin => activo", () => {

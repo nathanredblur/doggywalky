@@ -1,18 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { mesDe, saldoInicialVigente, saldosCierre } from "@/domain/cierre";
+import { mov } from "@/domain/test-utils";
 import type { Movimiento, SaldoInicial } from "@/domain/types";
-
-function mov(
-  overrides: Partial<Movimiento> & { tipo: Movimiento["tipo"] },
-): Movimiento {
-  return {
-    id: crypto.randomUUID(),
-    fechaHora: "2026-07-01T10:00:00Z",
-    clienteId: "c1",
-    horas: 0,
-    ...overrides,
-  };
-}
 
 describe("mesDe", () => {
   it('extrae "2026-07" de un ISO timestamp', () => {
@@ -77,5 +66,34 @@ describe("saldoInicialVigente", () => {
     // saldoInicialVigente returns the initial balance rolled forward (without the objective month movs)
     // base month = july, no intermediate months before july -> result = 8
     expect(saldoInicialVigente("c1", saldosIniciales, movimientos, "2026-07")).toBe(8);
+  });
+
+  it("toma el saldo inicial más reciente <= objetivo entre varios meses anteriores", () => {
+    const saldosIniciales: SaldoInicial[] = [
+      { mes: "2026-04", clienteId: "c1", horasIniciales: 20 },
+      { mes: "2026-06", clienteId: "c1", horasIniciales: 8 },
+    ];
+    // base = junio (8); no hay movs intermedios -> 8, ignora el de abril
+    expect(saldoInicialVigente("c1", saldosIniciales, [], "2026-07")).toBe(8);
+  });
+
+  it("excluye saldos iniciales posteriores al mes objetivo", () => {
+    const saldosIniciales: SaldoInicial[] = [
+      { mes: "2026-08", clienteId: "c1", horasIniciales: 50 },
+    ];
+    // el único saldo inicial es posterior a julio -> sin base -> 0
+    expect(saldoInicialVigente("c1", saldosIniciales, [], "2026-07")).toBe(0);
+  });
+
+  it("no pliega movimientos del mismo mes objetivo", () => {
+    const saldosIniciales: SaldoInicial[] = [
+      { mes: "2026-05", clienteId: "c1", horasIniciales: 10 },
+    ];
+    const movimientos: Movimiento[] = [
+      mov({ tipo: "paseo", clienteId: "c1", horas: -1, fechaHora: "2026-05-10T10:00:00Z" }),
+      mov({ tipo: "paseo", clienteId: "c1", horas: -4, fechaHora: "2026-07-10T10:00:00Z" }),
+    ];
+    // base mayo (10) + mov mayo (-1); mov de julio (objetivo) NO se pliega -> 9
+    expect(saldoInicialVigente("c1", saldosIniciales, movimientos, "2026-07")).toBe(9);
   });
 });

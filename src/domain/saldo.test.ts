@@ -5,19 +5,8 @@ import {
   estadoCuenta,
   saldoCliente,
 } from "@/domain/saldo";
+import { mov } from "@/domain/test-utils";
 import type { Cliente, Movimiento } from "@/domain/types";
-
-function mov(
-  overrides: Partial<Movimiento> & { tipo: Movimiento["tipo"] },
-): Movimiento {
-  return {
-    id: crypto.randomUUID(),
-    fechaHora: "2026-07-01T10:00:00Z",
-    clienteId: "c1",
-    horas: 0,
-    ...overrides,
-  };
-}
 
 describe("consumoPaseo", () => {
   it("1h exacta => 1", () => {
@@ -63,6 +52,15 @@ describe("saldoCliente", () => {
   it("inicial 5 con paseo -2 => 3", () => {
     const movs: Movimiento[] = [mov({ tipo: "paseo", horas: -2 })];
     expect(saldoCliente(5, movs)).toBe(3);
+  });
+
+  it("lista vacía => devuelve el inicial", () => {
+    expect(saldoCliente(7, [])).toBe(7);
+  });
+
+  it("movimiento tipo ajuste (+2) se suma correctamente", () => {
+    const movs: Movimiento[] = [mov({ tipo: "ajuste", horas: 2 })];
+    expect(saldoCliente(3, movs)).toBe(5);
   });
 });
 
