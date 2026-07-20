@@ -1,5 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { consumoPaseo } from "@/domain/saldo";
+import { consumoPaseo, estadoCuenta, saldoCliente } from "@/domain/saldo";
+import type { Movimiento } from "@/domain/types";
+
+function mov(
+  overrides: Partial<Movimiento> & { tipo: Movimiento["tipo"] },
+): Movimiento {
+  return {
+    id: crypto.randomUUID(),
+    fechaHora: "2026-07-01T10:00:00Z",
+    clienteId: "c1",
+    horas: 0,
+    ...overrides,
+  };
+}
 
 describe("consumoPaseo", () => {
   it("1h exacta => 1", () => {
@@ -30,5 +43,34 @@ describe("consumoPaseo", () => {
     const inicio = "2026-07-01T11:00:00Z";
     const fin = "2026-07-01T10:00:00Z";
     expect(consumoPaseo(inicio, fin)).toBe(0);
+  });
+});
+
+describe("saldoCliente", () => {
+  it("[+30, paseo -1] on 0 => 29", () => {
+    const movs: Movimiento[] = [
+      mov({ tipo: "horas_agregadas", horas: 30 }),
+      mov({ tipo: "paseo", horas: -1 }),
+    ];
+    expect(saldoCliente(0, movs)).toBe(29);
+  });
+
+  it("inicial 5 con paseo -2 => 3", () => {
+    const movs: Movimiento[] = [mov({ tipo: "paseo", horas: -2 })];
+    expect(saldoCliente(5, movs)).toBe(3);
+  });
+});
+
+describe("estadoCuenta", () => {
+  it("-0.5 => mora", () => {
+    expect(estadoCuenta(-0.5)).toBe("mora");
+  });
+
+  it("0 => al_dia", () => {
+    expect(estadoCuenta(0)).toBe("al_dia");
+  });
+
+  it("3 => al_dia", () => {
+    expect(estadoCuenta(3)).toBe("al_dia");
   });
 });
