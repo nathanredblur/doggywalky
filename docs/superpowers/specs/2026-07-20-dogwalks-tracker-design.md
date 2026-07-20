@@ -40,6 +40,7 @@ su estado de cuenta sin necesidad de crear una cuenta.
 - Base compartida multi-paseador o sincronización en tiempo real.
 - Notificaciones, GPS, mapas.
 - Vista pública del cliente en tiempo real (es por snapshot, al momento de la última sync).
+- Revocar / dejar de compartir un link de cliente (solo se crea/actualiza en el MVP).
 
 ## 3. Stack
 
@@ -98,7 +99,7 @@ probarlo aislado.
 | `auth` | Login Google, tokens, sesión | `signIn()`, `getToken()`, `signOut()`, `onExpiry()` | GIS |
 | `sheetsClient` | Leer/escribir filas y metadatos del spreadsheet | `appendRows()`, `updateRow()`, `readTab()`, `getModifiedTime()`, `ensureSpreadsheet()` | Sheets/Drive API, `auth` |
 | `driveShare` | Crear/actualizar/compartir `client-<id>.json` | `upsertClientSnapshot(clientId, data)`, `getShareLink(clientId)` | Drive API, `auth` |
-| `localStore` | Caché en IndexedDB + `localStorage` de paseos activos | `get/put(entity)`, `getActiveWalks()`, `setActiveWalk()` | IndexedDB |
+| `localStore` | Caché en IndexedDB + `localStorage` de paseos activos + cursor de lectura | `get/put(entity)`, `getActiveWalks()`, `setActiveWalk()`, `getReadCursor()`, `setReadCursor()` | IndexedDB |
 | `outbox` | Cola persistente de operaciones pendientes | `enqueue(op)`, `flush()`, `pending()`, dedupe por `id` | `localStore`, `sheetsClient` |
 | `sync` | Orquesta lectura incremental y flush del outbox | `refresh()`, `pushPending()`, política de refresco (§7) | `sheetsClient`, `outbox`, `localStore` |
 | `domain` | Modelo puro: tipos, cálculo de saldo, regla de consumo, cierre mensual | funciones puras sin I/O | — |
@@ -153,7 +154,10 @@ por cliente cómodamente dentro de Sheets. No la consume la app.
 - **Consumo de un paseo** = `mín(fin − inicio, tope)`; `tope` por defecto 1h (Ajustes).
 - **Paseo activo** = movimiento `tipo=paseo` con `inicio` y sin `fin`.
 - **Cierre mensual** = por cada cliente, `saldo` al último instante del mes → fila en
-  `Saldos_Iniciales` del mes siguiente.
+  `Saldos_Iniciales` del mes siguiente. Si la app no se abre por uno o más meses (no hay
+  fila de `Saldos_Iniciales` para el mes actual), el cálculo degrada con gracia: toma el
+  saldo inicial del último mes disponible y pliega los movimientos de los meses
+  intermedios que existan; si no hay ninguno, parte de `0`.
 
 ## 7. Sincronización
 
@@ -177,7 +181,7 @@ Sin sondeo periódico.
 **Refresco barato:** primero se consulta la fecha de modificación del spreadsheet
 (metadato de Drive). Si no cambió → no se lee nada. Si cambió → se leen solo las filas
 nuevas del mes actual (cursor de última fila leída) + `Clientes`/`Mascotas` completas
-(son pequeñas).
+(son pequeñas). El cursor de última fila leída se persiste en IndexedDB (`localStore`).
 
 ### Concurrencia (teléfono + computador)
 
@@ -237,7 +241,11 @@ nuevas del mes actual (cursor de última fila leída) + `Clientes`/`Mascotas` co
   edición manual), cierre mensual y arrastre de saldo.
 - **Reconstrucción de paseos activos** tras refresco (simular recarga con paseo activo en
   storage).
-- **Outbox:** orden de envío, reintentos, dedupe por `id`.
+- **Outbox:** orden de envío, reintentos, dedupe por `id` de operación (protege contra
+  reenviar la misma operación; no contra encolar la misma acción lógica dos veces desde
+  dos dispositivos, aceptable por el uso "por turnos").
+- **Cierre mensual con meses saltados:** saldo correcto cuando falta la fila de un mes
+  intermedio en `Saldos_Iniciales`.
 - **Refresco incremental:** cursor de última fila, sin duplicar filas ya leídas.
 - **Componentes:** iniciar/terminar cronómetro, modal de fin de paseo.
 - **Mock solo en los bordes:** APIs de Google (Sheets/Drive), reloj inyectable,
