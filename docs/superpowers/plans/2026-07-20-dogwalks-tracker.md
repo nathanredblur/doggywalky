@@ -6,7 +6,7 @@
 
 **Architecture:** Frontend-only React + Vite + TS. El estado se calcula en TypeScript plegando "movimientos" (event-sourcing ligero) sobre saldos iniciales mensuales/anuales. La UI lee de una caché local (IndexedDB) y una cola (outbox) sincroniza con Google Sheets; los snapshots públicos por cliente van a Google Drive como JSON compartido. Deploy en Cloudflare vía wrangler.
 
-**Tech Stack:** React 19, Vite, TypeScript (strict), vitest + @testing-library/react + jsdom + fake-indexeddb, `idb`, react-router-dom, vite-plugin-pwa, Google Identity Services + Sheets/Drive REST, oxlint + oxfmt, pnpm, wrangler (Cloudflare).
+**Tech Stack:** React 19, Vite, TypeScript (strict), vitest + @testing-library/react + jsdom + fake-indexeddb, `idb`, `dayjs` (fechas/duraciones), react-router-dom, vite-plugin-pwa, Google Identity Services + Sheets/Drive REST, oxlint + oxfmt, pnpm, wrangler (Cloudflare).
 
 **Spec de referencia:** `docs/superpowers/specs/2026-07-20-dogwalks-tracker-design.md`
 
@@ -19,6 +19,7 @@
 - **Commits frecuentes**, mensaje en imperativo, ≤72 chars, sin atribución a Claude.
 - **`domain` es puro** (sin I/O): toda la lógica de negocio se prueba sin mocks. Solo se mockean los bordes (Google API vía `fetch`, IndexedDB vía `fake-indexeddb`, reloj y `crypto.randomUUID` inyectables).
 - **Reloj inyectable:** las funciones que necesitan "ahora" reciben un `now: () => Date` o un timestamp; nunca llaman a `Date.now()` directamente en `domain`.
+- **Fechas con `dayjs`:** usar `dayjs` para parsear/formatear (`mesDe` → `dayjs(iso).format("YYYY-MM")`), calcular duraciones y mostrar tiempos. En `domain`, **siempre** con entrada explícita (`dayjs(iso)`), nunca `dayjs()` sin argumento (rompería el determinismo/tests).
 - Referencia de estilo de UI: usar la skill `@frontend-design` al construir pantallas.
 
 ---
@@ -203,6 +204,8 @@ git add -A && git commit -m "Add oxlint config and lint scripts"
 
 **Files:**
 - Create: `src/domain/types.ts`
+
+- [ ] **Step 0: Instalar dayjs** — `pnpm add dayjs`.
 
 - [ ] **Step 1: Definir tipos** (sin lógica, sin test propio; los usan los siguientes tests)
 
@@ -699,6 +702,8 @@ export type Operacion =
 ## Chunk 7: PWA y deploy en Cloudflare
 
 **Objetivo:** instalable/offline y desplegable en Cloudflare como `nathanredblur.dev`.
+
+> **Límite de ejecución autónoma:** se implementa y verifica **todo** hasta dejar la app lista y el `wrangler.jsonc` escrito, pero **NO se ejecuta `wrangler deploy`**. El deploy real (y el login OAuth con credenciales de Google Cloud) los hace el usuario tras confirmar que todo funciona. Task 7.2 Step 4 (preview) es opcional y solo si no requiere credenciales.
 
 ### Task 7.1: PWA (manifest + service worker)
 
