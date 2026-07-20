@@ -24,6 +24,12 @@ su estado de cuenta sin necesidad de crear una cuenta.
 - **Persistencia:** Google Sheets como bitácora + tablas de estado; caché local en
   IndexedDB para operar offline y pintar rápido; cola de salida (outbox) para eventos
   pendientes; `localStorage` para paseos activos.
+- **Organización en Drive:** todos los archivos de la app (spreadsheet anual y snapshots
+  públicos) viven en una **carpeta dedicada** en el Drive del paseador (ej. `DogWalks`),
+  creada por la app en el primer uso, para agrupar todo fácilmente.
+- **Un spreadsheet por año.** Al detectar un año nuevo se crea un spreadsheet nuevo
+  copiando `Clientes` y `Mascotas` del año anterior y el **saldo actual** de cada cliente
+  como `Saldos_Iniciales` — el mismo mecanismo de arrastre que se usa mes a mes.
 - **Modelo de horas:** el saldo es del **cliente** (paquete comprado). Cada paseo de
   cada perro descuenta de ese saldo compartido. Se registra por perro para saber cuánto
   consumió cada uno. Saldo negativo = **en mora** (permitido, no bloquea).
@@ -50,7 +56,8 @@ su estado de cuenta sin necesidad de crear una cuenta.
   scope `https://www.googleapis.com/auth/drive.file`.
 - **Google Sheets API** (bitácora/tablas) y **Google Drive API** (snapshots públicos).
 - **IndexedDB** (caché local + outbox), **localStorage** (paseos activos).
-- Pruebas con **vitest**.
+- Pruebas con **vitest**. Gestor de paquetes **pnpm**.
+- **Deploy en Cloudflare** vía `wrangler` (estáticos desde `./dist`), como `nathanredblur.dev`.
 - Sin SQLite/WASM: el estado se calcula en TypeScript plegando movimientos.
 
 ## 4. Arquitectura
@@ -69,13 +76,14 @@ su estado de cuenta sin necesidad de crear una cuenta.
                           │ al cargar / online           │ al reconectar
                           ▼                              ▼ (en orden)
         ┌─────────────────────────────────────────────────────────┐
-        │  Google Sheets del paseador (1 spreadsheet)               │
-        │   • Clientes            • Movimientos_2026_07             │
-        │   • Mascotas            • Movimientos_2026_08 ...         │
-        │   • Saldos_Iniciales    • (opc.) Resumen/pivot legible    │
-        └─────────────────────────────────────────────────────────┘
-        ┌─────────────────────────────────────────────────────────┐
-        │  Drive: client-<id>.json  (snapshot público por cliente) │
+        │  Drive del paseador · carpeta "DogWalks/"                 │
+        │  ┌───────────────────────────────────────────────────┐   │
+        │  │  DogWalks_2026 (spreadsheet del año)               │   │
+        │  │   • Clientes            • Movimientos_2026_07       │   │
+        │  │   • Mascotas            • Movimientos_2026_08 ...   │   │
+        │  │   • Saldos_Iniciales    • (opc.) Resumen/pivot      │   │
+        │  └───────────────────────────────────────────────────┘   │
+        │  • client-<id>.json  (snapshot público por cliente)       │
         └─────────────────────────────────────────────────────────┘
 ```
 
@@ -97,8 +105,8 @@ probarlo aislado.
 | Módulo | Responsabilidad | Interfaz (aprox.) | Depende de |
 |--------|-----------------|-------------------|------------|
 | `auth` | Login Google, tokens, sesión | `signIn()`, `getToken()`, `signOut()`, `onExpiry()` | GIS |
-| `sheetsClient` | Leer/escribir filas y metadatos del spreadsheet | `appendRows()`, `updateRow()`, `readTab()`, `getModifiedTime()`, `ensureSpreadsheet()` | Sheets/Drive API, `auth` |
-| `driveShare` | Crear/actualizar/compartir `client-<id>.json` | `upsertClientSnapshot(clientId, data)`, `getShareLink(clientId)` | Drive API, `auth` |
+| `sheetsClient` | Leer/escribir filas y metadatos del spreadsheet del año | `appendRows()`, `updateRow()`, `readTab()`, `getModifiedTime()`, `ensureWorkspace(year)` | Sheets/Drive API, `auth` |
+| `driveShare` | Carpeta `DogWalks/` + crear/actualizar/compartir `client-<id>.json` | `ensureFolder()`, `upsertClientSnapshot(clientId, data)`, `getShareLink(clientId)` | Drive API, `auth` |
 | `localStore` | Caché en IndexedDB + `localStorage` de paseos activos + cursor de lectura | `get/put(entity)`, `getActiveWalks()`, `setActiveWalk()`, `getReadCursor()`, `setReadCursor()` | IndexedDB |
 | `outbox` | Cola persistente de operaciones pendientes | `enqueue(op)`, `flush()`, `pending()`, dedupe por `id` | `localStore`, `sheetsClient` |
 | `sync` | Orquesta lectura incremental y flush del outbox | `refresh()`, `pushPending()`, política de refresco (§7) | `sheetsClient`, `outbox`, `localStore` |
@@ -158,6 +166,10 @@ por cliente cómodamente dentro de Sheets. No la consume la app.
   fila de `Saldos_Iniciales` para el mes actual), el cálculo degrada con gracia: toma el
   saldo inicial del último mes disponible y pliega los movimientos de los meses
   intermedios que existan; si no hay ninguno, parte de `0`.
+- **Cierre anual** = al detectar un año nuevo, se crea el spreadsheet del año (`DogWalks_YYYY`)
+  en la carpeta, copiando `Clientes` y `Mascotas` y escribiendo el saldo de cierre de cada
+  cliente como `Saldos_Iniciales` del primer mes. Mismo criterio de degradación con gracia
+  si se saltó uno o más años.
 
 ## 7. Sincronización
 
@@ -217,6 +229,8 @@ nuevas del mes actual (cursor de última fila leída) + `Clientes`/`Mascotas` co
   filas sin `fin`; el cronómetro continúa desde `inicio`.
 - **Cierre mensual:** al detectar mes nuevo, calcula saldos de cierre → `Saldos_Iniciales`
   del nuevo mes + crea `Movimientos_YYYY_MM`.
+- **Cierre anual:** al detectar año nuevo, crea el spreadsheet `DogWalks_YYYY` en la carpeta
+  copiando `Clientes`/`Mascotas` y los saldos de cierre como `Saldos_Iniciales`.
 - **Compartir link:** genera/actualiza `client-<id>.json` público y copia el link.
 
 ## 9. Manejo de errores y casos borde
@@ -246,6 +260,7 @@ nuevas del mes actual (cursor de última fila leída) + `Clientes`/`Mascotas` co
   dos dispositivos, aceptable por el uso "por turnos").
 - **Cierre mensual con meses saltados:** saldo correcto cuando falta la fila de un mes
   intermedio en `Saldos_Iniciales`.
+- **Cierre anual:** arrastre correcto de `Clientes`/`Mascotas` y saldos al nuevo spreadsheet.
 - **Refresco incremental:** cursor de última fila, sin duplicar filas ya leídas.
 - **Componentes:** iniciar/terminar cronómetro, modal de fin de paseo.
 - **Mock solo en los bordes:** APIs de Google (Sheets/Drive), reloj inyectable,
@@ -253,6 +268,11 @@ nuevas del mes actual (cursor de última fila leída) + `Clientes`/`Mascotas` co
 
 ## 11. Hosting y configuración
 
-- Sitio estático en Netlify/Vercel/GitHub Pages.
-- OAuth Client ID de Google configurado para el origen de despliegue (y `localhost` en dev).
+- **Deploy en Cloudflare** con `wrangler`, igual que `nathanredblur.dev`: build estático a
+  `./dist`, servido vía `assets` (binding `ASSETS`, `directory: ./dist`), con
+  `not_found_handling: "single-page-application"` para el ruteo SPA. Config en
+  `wrangler.jsonc`; scripts `cloudflare:preview` (`wrangler dev`) y `cloudflare:deploy`
+  (`pnpm build && wrangler deploy`).
+- **Gestor de paquetes:** `pnpm` (como en el proyecto de referencia).
+- OAuth Client ID de Google configurado para el origen de Cloudflare (y `localhost` en dev).
 - APIs habilitadas en el proyecto de Google Cloud: Google Sheets API y Google Drive API.
