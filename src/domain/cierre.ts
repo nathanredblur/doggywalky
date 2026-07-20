@@ -35,18 +35,17 @@ export function saldoInicialVigente(
 ): number {
   const candidatos = saldosIniciales
     .filter((si) => si.clienteId === clienteId && si.mes <= mesObjetivo)
-    .toSorted((a, b) => (a.mes < b.mes ? -1 : a.mes > b.mes ? 1 : 0));
+    .toSorted((a, b) => a.mes.localeCompare(b.mes));
 
   const base = candidatos.at(-1);
   if (!base) return 0;
 
-  const mesParte = base.mes;
-  const movIntermedios = movimientos.filter(
-    (m) =>
-      m.clienteId === clienteId &&
-      mesDe(m.fechaHora) >= mesParte &&
-      mesDe(m.fechaHora) < mesObjetivo,
-  );
+  const mesBase = base.mes;
+  const movIntermedios = movimientos.filter((m) => {
+    if (m.clienteId !== clienteId) return false;
+    const mes = mesDe(m.fechaHora);
+    return mes >= mesBase && mes < mesObjetivo;
+  });
 
   return movIntermedios.reduce((acc, m) => acc + m.horas, base.horasIniciales);
 }

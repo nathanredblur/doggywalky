@@ -38,7 +38,7 @@ export function construirSnapshot(
   ahora: ISODateTime,
 ): SnapshotCliente {
   const recientes = movimientosRecientes
-    .toSorted((a, b) => (a.fechaHora < b.fechaHora ? 1 : a.fechaHora > b.fechaHora ? -1 : 0))
+    .toSorted((a, b) => b.fechaHora.localeCompare(a.fechaHora))
     .slice(0, MAX_RECIENTES);
 
   return {
