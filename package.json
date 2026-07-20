@@ -16,7 +16,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "lint": "oxlint src",
-    "format": "echo 'oxfmt is not yet published to npm registry; format is a no-op until available'"
+    "format": "oxfmt src"
   },
   "dependencies": {
     "react": "^19.2.7",
@@ -32,6 +32,7 @@
     "@vitejs/plugin-react": "^6.0.3",
     "fake-indexeddb": "^6.2.5",
     "jsdom": "^29.1.1",
+    "oxfmt": "^0.59.0",
     "oxlint": "^1.71.0",
     "typescript": "~6.0.2",
     "vite": "^8.1.1",
