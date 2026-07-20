@@ -19,6 +19,7 @@
     "format": "oxfmt src"
   },
   "dependencies": {
+    "dayjs": "^1.11.21",
     "react": "^19.2.7",
     "react-dom": "^19.2.7"
   },
