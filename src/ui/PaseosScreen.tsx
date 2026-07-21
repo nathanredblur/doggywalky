@@ -3,7 +3,8 @@ import { useAppState } from "@/app/AppState";
 import { consumoPaseo } from "@/domain/saldo";
 import { esPaseoActivo } from "@/domain/paseos";
 import { decimalAHorasMinutos, horasMinutosADecimal } from "@/domain/tiempo";
-import "./PaseosScreen.css";
+import { Button } from "@/ui/components/Button";
+import type { Mascota, Movimiento } from "@/domain/types";
 
 // PaseosScreen derives active walks from `movimientosMes` (which is
 // reactively updated by AppState on every iniciarPaseo / terminarPaseo),
@@ -20,6 +21,12 @@ interface TerminarModal {
   mascotaNombre: string;
 }
 
+const CARD_CLASS =
+  "flex items-center justify-between gap-3 rounded-md border border-hairline " +
+  "bg-canvas px-4 py-3";
+const INFO_STACK_CLASS = "flex min-w-0 flex-col gap-0.5";
+const DOG_NAME_CLASS = "text-[15px] font-medium text-ink";
+
 function formatElapsed(ms: number): string {
   const totalSecs = Math.floor(ms / 1000);
   const mins = Math.floor(totalSecs / 60);
@@ -33,15 +40,181 @@ function clampMinutos(minutos: number): number {
   return Math.min(minutos, 59);
 }
 
+interface ActiveWalksProps {
+  movs: Movimiento[];
+  mascotas: Mascota[];
+  now: () => Date;
+  onTerminar: (movId: string, inicio: string, nombre: string) => void;
+}
+
+function ActiveWalksSection({ movs, mascotas, now, onTerminar }: ActiveWalksProps) {
+  return (
+    <section className="mb-6" aria-label="Paseos activos">
+      <h2 className="mb-3 text-base font-semibold tracking-tight text-ink">En paseo ahora</h2>
+      <ul className="flex flex-col gap-2" role="list">
+        {movs.map((mov) => {
+          const mascota = mascotas.find((m) => m.id === mov.mascotaId);
+          const nombre = mascota?.nombre ?? (mov.mascotaId ?? mov.id);
+          const inicio = mov.inicio ?? mov.fechaHora;
+          const elapsedMs = Math.max(0, now().getTime() - new Date(inicio).getTime());
+          return (
+            <li key={mov.id} className={CARD_CLASS}>
+              <div className={INFO_STACK_CLASS}>
+                <span className={DOG_NAME_CLASS}>{nombre}</span>
+                <time
+                  className="text-[22px] font-bold tabular-nums tracking-wide text-primary"
+                  dateTime={new Date(elapsedMs).toISOString()}
+                >
+                  {formatElapsed(elapsedMs)}
+                </time>
+              </div>
+              <Button
+                type="button"
+                className="min-h-11 whitespace-nowrap px-5"
+                onClick={() => onTerminar(mov.id, inicio, nombre)}
+              >
+                Terminar
+              </Button>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+interface DogListProps {
+  clientes: { id: string; nombre: string }[];
+  mascotasByCliente: Map<string, Mascota[]>;
+  walkingIds: Set<string | undefined>;
+  onIniciar: (mascotaId: string) => void;
+}
+
+function DogListSection({ clientes, mascotasByCliente, walkingIds, onIniciar }: DogListProps) {
+  return (
+    <section aria-label="Mascotas">
+      {clientes.map((cliente) => {
+        const dogs = mascotasByCliente.get(cliente.id) ?? [];
+        if (dogs.length === 0) return null;
+        return (
+          <div key={cliente.id} className="mb-5">
+            <h3
+              className="mb-2 text-[13px] font-semibold uppercase tracking-wider
+                text-muted"
+            >
+              {cliente.nombre}
+            </h3>
+            <ul role="list" className="flex flex-col gap-2">
+              {dogs.map((mascota) => (
+                <li key={mascota.id} className={CARD_CLASS}>
+                  <div className={INFO_STACK_CLASS}>
+                    <span className={DOG_NAME_CLASS}>{mascota.nombre}</span>
+                    {mascota.notas && (
+                      <span className="text-[13px] text-muted">{mascota.notas}</span>
+                    )}
+                  </div>
+                  <Button
+                    type="button"
+                    className="min-h-11 whitespace-nowrap px-5"
+                    onClick={() => onIniciar(mascota.id)}
+                    disabled={walkingIds.has(mascota.id)}
+                    aria-label={`Iniciar ${mascota.nombre}`}
+                  >
+                    Iniciar
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        );
+      })}
+    </section>
+  );
+}
+
+interface TerminarModalProps {
+  modal: TerminarModal;
+  horas: string;
+  minutos: string;
+  onHoras: (v: string) => void;
+  onMinutos: (v: string) => void;
+  onCancel: () => void;
+  onConfirm: () => void;
+}
+
+const INPUT_CLASS =
+  "w-full rounded-sm border border-hairline px-3.5 py-2.5 text-base " +
+  "tabular-nums text-ink outline-none focus:border-ink";
+
+function TerminarModalView({
+  modal,
+  horas,
+  minutos,
+  onHoras,
+  onMinutos,
+  onCancel,
+  onConfirm,
+}: TerminarModalProps) {
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Terminar paseo de ${modal.mascotaNombre}`}
+      className="fixed inset-0 z-[100] flex items-end justify-center bg-black/50"
+    >
+      <div className="flex w-full max-w-md flex-col gap-3 rounded-t-[16px] bg-canvas px-6 pb-8 pt-6">
+        <h2 className="text-lg font-bold tracking-tight text-ink">
+          Terminar paseo de {modal.mascotaNombre}
+        </h2>
+        <div className="flex gap-3">
+          <div className="flex flex-1 flex-col gap-1.5">
+            <label className="text-sm font-medium text-body" htmlFor="consumo-horas">
+              Horas
+            </label>
+            <input
+              id="consumo-horas"
+              type="number"
+              inputMode="numeric"
+              min="0"
+              step="1"
+              value={horas}
+              onChange={(e) => onHoras(e.target.value)}
+              className={INPUT_CLASS}
+            />
+          </div>
+          <div className="flex flex-1 flex-col gap-1.5">
+            <label className="text-sm font-medium text-body" htmlFor="consumo-minutos">
+              Minutos
+            </label>
+            <input
+              id="consumo-minutos"
+              type="number"
+              inputMode="numeric"
+              min="0"
+              max="59"
+              step="1"
+              value={minutos}
+              onChange={(e) => onMinutos(e.target.value)}
+              className={INPUT_CLASS}
+            />
+          </div>
+        </div>
+        <div className="mt-2 flex gap-3">
+          <Button type="button" variant="secondary" className="flex-1" onClick={onCancel}>
+            Cancelar
+          </Button>
+          <Button type="button" className="flex-1" onClick={onConfirm}>
+            Confirmar
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function PaseosScreen({ now = () => new Date() }: PaseosScreenProps) {
-  const {
-    clientes,
-    mascotas,
-    movimientosMes,
-    iniciarPaseo,
-    terminarPaseo,
-    topeHoras,
-  } = useAppState();
+  const { clientes, mascotas, movimientosMes, iniciarPaseo, terminarPaseo, topeHoras } =
+    useAppState();
   const [, forceUpdate] = useState(0);
   const nowRef = useRef(now);
   nowRef.current = now;
@@ -88,13 +261,9 @@ export function PaseosScreen({ now = () => new Date() }: PaseosScreenProps) {
     setModal(null);
   }
 
-  function handleCancelTerminar() {
-    setModal(null);
-  }
-
   // Group active mascotas by cliente
   const activeMascotas = mascotas.filter((m) => m.activa);
-  const mascotasByCliente = new Map<string, typeof activeMascotas>();
+  const mascotasByCliente = new Map<string, Mascota[]>();
   for (const m of activeMascotas) {
     const arr = mascotasByCliente.get(m.clienteId) ?? [];
     arr.push(m);
@@ -102,154 +271,45 @@ export function PaseosScreen({ now = () => new Date() }: PaseosScreenProps) {
   }
 
   return (
-    <div className="paseos-screen">
+    <div className="mx-auto max-w-[600px] p-4">
       {activeMovs.length > 0 && (
-        <section className="paseos-screen__active" aria-label="Paseos activos">
-          <h2 className="paseos-screen__section-title">En paseo ahora</h2>
-          <ul className="paseos-screen__active-list" role="list">
-            {activeMovs.map((mov) => {
-              const mascota = mascotas.find((m) => m.id === mov.mascotaId);
-              const nombre = mascota?.nombre ?? (mov.mascotaId ?? mov.id);
-              const inicio = mov.inicio ?? mov.fechaHora;
-              const elapsedMs = Math.max(
-                0,
-                nowRef.current().getTime() - new Date(inicio).getTime(),
-              );
-              return (
-                <li key={mov.id} className="paseos-screen__active-item">
-                  <div className="paseos-screen__active-info">
-                    <span className="paseos-screen__dog-name">{nombre}</span>
-                    <time
-                      className="paseos-screen__timer"
-                      dateTime={new Date(elapsedMs).toISOString()}
-                    >
-                      {formatElapsed(elapsedMs)}
-                    </time>
-                  </div>
-                  <button
-                    type="button"
-                    className="paseos-screen__btn paseos-screen__btn--terminar"
-                    onClick={() => handleOpenTerminar(mov.id, inicio, nombre)}
-                  >
-                    Terminar
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        </section>
+        <ActiveWalksSection
+          movs={activeMovs}
+          mascotas={mascotas}
+          now={nowRef.current}
+          onTerminar={handleOpenTerminar}
+        />
       )}
 
       {startError && (
-        <p role="alert" className="paseos-screen__error">{startError}</p>
+        <p
+          role="alert"
+          className="my-2 rounded-sm border border-primary-disabled bg-primary-disabled/20
+            px-3.5 py-2.5 text-sm text-error"
+        >
+          {startError}
+        </p>
       )}
 
       {clientes.length > 0 && (
-        <section className="paseos-screen__dogs" aria-label="Mascotas">
-          {clientes.map((cliente) => {
-            const dogs = mascotasByCliente.get(cliente.id) ?? [];
-            if (dogs.length === 0) return null;
-            return (
-              <div key={cliente.id} className="paseos-screen__client-group">
-                <h3 className="paseos-screen__client-name">{cliente.nombre}</h3>
-                <ul role="list" className="paseos-screen__dog-list">
-                  {dogs.map((mascota) => {
-                    const isWalking = activeWalkMascotaIds.has(mascota.id);
-                    return (
-                      <li key={mascota.id} className="paseos-screen__dog-item">
-                        <div className="paseos-screen__dog-info">
-                          <span className="paseos-screen__dog-name">{mascota.nombre}</span>
-                          {mascota.notas && (
-                            <span className="paseos-screen__dog-notas">{mascota.notas}</span>
-                          )}
-                        </div>
-                        <button
-                          type="button"
-                          className="paseos-screen__btn paseos-screen__btn--iniciar"
-                          onClick={() => void handleIniciar(mascota.id)}
-                          disabled={isWalking}
-                          aria-label={`Iniciar ${mascota.nombre}`}
-                        >
-                          Iniciar
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </div>
-            );
-          })}
-        </section>
+        <DogListSection
+          clientes={clientes}
+          mascotasByCliente={mascotasByCliente}
+          walkingIds={activeWalkMascotaIds}
+          onIniciar={(id) => void handleIniciar(id)}
+        />
       )}
 
       {modal && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={`Terminar paseo de ${modal.mascotaNombre}`}
-          className="paseos-screen__modal-overlay"
-        >
-          <div className="paseos-screen__modal">
-            <h2 className="paseos-screen__modal-title">
-              Terminar paseo de {modal.mascotaNombre}
-            </h2>
-            <div className="paseos-screen__modal-fields">
-              <div className="paseos-screen__modal-field">
-                <label
-                  className="paseos-screen__modal-label"
-                  htmlFor="consumo-horas"
-                >
-                  Horas
-                </label>
-                <input
-                  id="consumo-horas"
-                  type="number"
-                  inputMode="numeric"
-                  min="0"
-                  step="1"
-                  value={editedHoras}
-                  onChange={(e) => setEditedHoras(e.target.value)}
-                  className="paseos-screen__modal-input"
-                />
-              </div>
-              <div className="paseos-screen__modal-field">
-                <label
-                  className="paseos-screen__modal-label"
-                  htmlFor="consumo-minutos"
-                >
-                  Minutos
-                </label>
-                <input
-                  id="consumo-minutos"
-                  type="number"
-                  inputMode="numeric"
-                  min="0"
-                  max="59"
-                  step="1"
-                  value={editedMinutos}
-                  onChange={(e) => setEditedMinutos(e.target.value)}
-                  className="paseos-screen__modal-input"
-                />
-              </div>
-            </div>
-            <div className="paseos-screen__modal-actions">
-              <button
-                type="button"
-                className="paseos-screen__btn paseos-screen__btn--secondary"
-                onClick={handleCancelTerminar}
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                className="paseos-screen__btn paseos-screen__btn--primary"
-                onClick={() => void handleConfirmTerminar()}
-              >
-                Confirmar
-              </button>
-            </div>
-          </div>
-        </div>
+        <TerminarModalView
+          modal={modal}
+          horas={editedHoras}
+          minutos={editedMinutos}
+          onHoras={setEditedHoras}
+          onMinutos={setEditedMinutos}
+          onCancel={() => setModal(null)}
+          onConfirm={() => void handleConfirmTerminar()}
+        />
       )}
     </div>
   );

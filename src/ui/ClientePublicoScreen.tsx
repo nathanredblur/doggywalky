@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
-import type { SnapshotCliente } from "@/domain/types";
+import type { MovimientoReciente, SnapshotCliente } from "@/domain/types";
 
 type State =
   | { status: "loading" }
@@ -9,6 +9,41 @@ type State =
 
 function driveMediaUrl(fileId: string): string {
   return `https://www.googleapis.com/drive/v3/files/${fileId}?alt=media`;
+}
+
+function movimientoDescripcion(mov: MovimientoReciente): string {
+  if (mov.tipo === "horas_agregadas") return "Horas cargadas";
+  if (mov.mascotaNombre) return `Paseo — ${mov.mascotaNombre}`;
+  return "Paseo";
+}
+
+function MovimientosList({ movimientos }: { movimientos: MovimientoReciente[] }) {
+  return (
+    <ul className="flex flex-col divide-y divide-hairline-soft">
+      {movimientos.map((mov) => {
+        const suma = mov.horas > 0;
+        return (
+          <li key={mov.id} className="flex items-start justify-between gap-3 py-3">
+            <div className="flex min-w-0 flex-col gap-0.5">
+              <span className="text-sm text-ink">{movimientoDescripcion(mov)}</span>
+              {mov.detalle && <em className="text-[13px] not-italic text-muted">{mov.detalle}</em>}
+              <small className="text-xs text-muted-soft">
+                {new Date(mov.fechaHora).toLocaleDateString("es-AR")}
+              </small>
+            </div>
+            <span
+              className={`shrink-0 text-sm font-semibold tabular-nums ${
+                suma ? "text-al-dia" : "text-ink"
+              }`}
+            >
+              {suma ? "+" : ""}
+              {mov.horas.toFixed(1)} h
+            </span>
+          </li>
+        );
+      })}
+    </ul>
+  );
 }
 
 // Public route — does NOT require auth or AppState.
@@ -30,11 +65,17 @@ export function ClientePublicoScreen() {
         if (cancelled) return;
 
         if (res.status === 404) {
-          setState({ status: "error", message: "Archivo no encontrado. El enlace puede haber expirado o sido eliminado." });
+          setState({
+            status: "error",
+            message: "Archivo no encontrado. El enlace puede haber expirado o sido eliminado.",
+          });
           return;
         }
         if (!res.ok) {
-          setState({ status: "error", message: `Error al cargar la información (código ${res.status}).` });
+          setState({
+            status: "error",
+            message: `Error al cargar la información (código ${res.status}).`,
+          });
           return;
         }
 
@@ -58,16 +99,20 @@ export function ClientePublicoScreen() {
 
   if (state.status === "loading") {
     return (
-      <main>
-        <p>Cargando…</p>
+      <main className="flex min-h-dvh items-center justify-center bg-surface-soft px-4">
+        <p className="text-sm text-muted">Cargando…</p>
       </main>
     );
   }
 
   if (state.status === "error") {
     return (
-      <main>
-        <p role="alert" style={{ color: "#c00" }}>
+      <main className="flex min-h-dvh items-center justify-center bg-surface-soft px-4">
+        <p
+          role="alert"
+          className="max-w-sm rounded-md border border-primary-disabled bg-canvas px-5 py-4
+            text-center text-sm text-error"
+        >
           {state.message}
         </p>
       </main>
@@ -75,6 +120,7 @@ export function ClientePublicoScreen() {
   }
 
   const { snapshot } = state;
+  const enMora = snapshot.estado === "mora";
   const fechaActualizado = new Date(snapshot.actualizadoEn).toLocaleDateString("es-AR", {
     day: "numeric",
     month: "long",
@@ -82,52 +128,50 @@ export function ClientePublicoScreen() {
   });
 
   return (
-    <main>
-      <h1>{snapshot.nombre}</h1>
+    <main className="min-h-dvh bg-surface-soft px-4 py-8">
+      <div className="mx-auto flex max-w-md flex-col gap-4">
+        <div
+          className="flex flex-col gap-4 rounded-md border border-hairline bg-canvas
+            px-6 py-6"
+        >
+          <h1 className="text-[22px] font-semibold tracking-tight text-ink">{snapshot.nombre}</h1>
 
-      <section aria-label="Estado de cuenta">
-        <p>
-          <strong>Saldo:</strong>{" "}
-          <span aria-label="saldo de horas">{snapshot.saldoHoras.toFixed(1)} h</span>
-        </p>
-        <p>
-          <strong>Estado:</strong>{" "}
-          <span style={{ color: snapshot.estado === "mora" ? "#c00" : "#080" }}>
-            {snapshot.estado === "mora" ? "mora" : "al día"}
-          </span>
-        </p>
-        <p style={{ fontSize: "0.8rem", color: "#666" }}>
-          Actualizado el {fechaActualizado}
-        </p>
-      </section>
+          <section aria-label="Estado de cuenta" className="flex flex-col gap-3">
+            <div className="flex items-baseline justify-between">
+              <span className="text-sm text-muted">Saldo</span>
+              <span
+                aria-label="saldo de horas"
+                className={`text-2xl font-bold tabular-nums ${enMora ? "text-mora" : "text-ink"}`}
+              >
+                {snapshot.saldoHoras.toFixed(1)} h
+              </span>
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="text-sm text-muted">Estado</span>
+              <span
+                data-estado={snapshot.estado}
+                className={`rounded-full px-3 py-1 text-[13px] font-semibold ${
+                  enMora ? "bg-mora/10 text-mora" : "bg-al-dia/10 text-al-dia"
+                }`}
+              >
+                {enMora ? "mora" : "al día"}
+              </span>
+            </div>
+          </section>
+        </div>
 
-      {snapshot.movimientosRecientes.length > 0 && (
-        <section aria-label="Movimientos recientes">
-          <h2>Movimientos recientes</h2>
-          <ul>
-            {snapshot.movimientosRecientes.map((mov) => (
-              <li key={mov.id}>
-                <span>
-                  {mov.horas > 0 ? "+" : ""}{mov.horas.toFixed(1)} h
-                </span>
-                {" — "}
-                <span>
-                  {mov.tipo === "horas_agregadas"
-                    ? "Horas cargadas"
-                    : mov.mascotaNombre
-                      ? `Paseo — ${mov.mascotaNombre}`
-                      : "Paseo"}
-                </span>
-                {mov.detalle && <> — <em>{mov.detalle}</em></>}
-                {" "}
-                <small style={{ color: "#666" }}>
-                  {new Date(mov.fechaHora).toLocaleDateString("es-AR")}
-                </small>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
+        {snapshot.movimientosRecientes.length > 0 && (
+          <div
+            className="flex flex-col gap-2 rounded-md border border-hairline bg-canvas
+              px-6 py-5"
+          >
+            <h2 className="text-base font-semibold text-ink">Movimientos recientes</h2>
+            <MovimientosList movimientos={snapshot.movimientosRecientes} />
+          </div>
+        )}
+
+        <p className="px-1 text-xs text-muted-soft">Actualizado el {fechaActualizado}</p>
+      </div>
     </main>
   );
 }
