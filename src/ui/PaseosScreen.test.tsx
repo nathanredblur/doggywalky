@@ -106,6 +106,29 @@ describe("PaseosScreen — dog list", () => {
     expect(screen.getByText("Muerde a extraños")).toBeInTheDocument();
   });
 
+  it("shows a WhatsApp link with the client's number when a phone is set", async () => {
+    const { store, outbox } = await makeStore();
+    await store.putCliente({ id: "c1", nombre: "Ana", telefono: "+57 300 111 2233", activo: true, creadoEn: BASE_TIME.toISOString() });
+    await store.putMascota({ id: "m1", clienteId: "c1", nombre: "Rex", activa: true, creadoEn: BASE_TIME.toISOString() });
+
+    renderPaseos(store, outbox);
+    await waitFor(() => expect(screen.getByText("Ana")).toBeInTheDocument());
+
+    const link = screen.getByRole("link", { name: /whatsapp de ana/i });
+    expect(link).toHaveAttribute("href", expect.stringContaining("wa.me/573001112233"));
+  });
+
+  it("shows no WhatsApp link when the client has no phone", async () => {
+    const { store, outbox } = await makeStore();
+    await store.putCliente({ id: "c1", nombre: "Ana", activo: true, creadoEn: BASE_TIME.toISOString() });
+    await store.putMascota({ id: "m1", clienteId: "c1", nombre: "Rex", activa: true, creadoEn: BASE_TIME.toISOString() });
+
+    renderPaseos(store, outbox);
+    await waitFor(() => expect(screen.getByText("Ana")).toBeInTheDocument());
+
+    expect(screen.queryByRole("link", { name: /whatsapp/i })).not.toBeInTheDocument();
+  });
+
   it("shows an Iniciar button for each dog", async () => {
     const { store, outbox } = await makeStore();
     await store.putCliente({ id: "c1", nombre: "Ana", activo: true, creadoEn: BASE_TIME.toISOString() });

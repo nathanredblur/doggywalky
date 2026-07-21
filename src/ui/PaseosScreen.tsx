@@ -3,6 +3,7 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useAppState } from "@/app/AppState";
 import { consumoPaseo } from "@/domain/saldo";
 import { esPaseoActivo } from "@/domain/paseos";
+import { MENSAJE_WHATSAPP_DEFECTO, construirEnlaceWhatsApp } from "@/domain/whatsapp";
 import { decimalAHorasMinutos, formatearDuracion, horasMinutosADecimal } from "@/domain/tiempo";
 import { Button } from "@/ui/components/Button";
 import { listItemVariants, reducedListItemVariants, listStagger, EASE_OUT } from "@/ui/motion";
@@ -88,7 +89,7 @@ function ActiveWalksSection({ movs, mascotas, now, reduce, onTerminar }: ActiveW
 }
 
 interface DogListProps {
-  clientes: { id: string; nombre: string }[];
+  clientes: { id: string; nombre: string; telefono?: string }[];
   mascotasByCliente: Map<string, Mascota[]>;
   walkingIds: Set<string | undefined>;
   onIniciar: (mascotaId: string) => void;
@@ -100,14 +101,32 @@ function DogListSection({ clientes, mascotasByCliente, walkingIds, onIniciar }: 
       {clientes.map((cliente) => {
         const dogs = mascotasByCliente.get(cliente.id) ?? [];
         if (dogs.length === 0) return null;
+        const telefono = cliente.telefono?.trim();
+        const enlaceWhatsApp = telefono
+          ? construirEnlaceWhatsApp(telefono, MENSAJE_WHATSAPP_DEFECTO)
+          : null;
         return (
           <div key={cliente.id} className="mb-5">
-            <h3
-              className="mb-2 text-[13px] font-semibold uppercase tracking-wider
-                text-muted"
-            >
-              {cliente.nombre}
-            </h3>
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <h3
+                className="text-[13px] font-semibold uppercase tracking-wider text-muted"
+              >
+                {cliente.nombre}
+              </h3>
+              {enlaceWhatsApp && (
+                <a
+                  href={enlaceWhatsApp.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label={`WhatsApp de ${cliente.nombre}`}
+                  className="inline-flex items-center rounded-full border border-hairline
+                    px-3 py-1 text-[13px] font-medium text-ink no-underline transition-colors
+                    hover:bg-surface-soft"
+                >
+                  WhatsApp
+                </a>
+              )}
+            </div>
             <ul role="list" className="flex flex-col gap-2">
               {dogs.map((mascota) => (
                 <li key={mascota.id} className={CARD_CLASS}>
