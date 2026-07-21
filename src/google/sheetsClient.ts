@@ -19,6 +19,12 @@ export interface SheetClient {
   ensureWorkspace(year: number, folderId: string): Promise<{ spreadsheetId: string }>;
 
   /**
+   * Find an existing spreadsheet named `spreadsheetName(year)` inside
+   * `folderId` without creating one. Returns its id, or null if none exists.
+   */
+  findWorkspace(year: number, folderId: string): Promise<string | null>;
+
+  /**
    * Append `rows` to `tab` in the given spreadsheet (RAW input).
    */
   appendRows(spreadsheetId: string, tab: string, rows: string[][]): Promise<void>;
@@ -63,7 +69,7 @@ export function makeSheet(auth: AuthLike): SheetClient {
   const http = makeHttpClient(auth);
 
   return {
-    async ensureWorkspace(year, folderId) {
+    async findWorkspace(year, folderId) {
       const name = spreadsheetName(year);
       const q = [
         `name='${name}'`,
@@ -75,11 +81,16 @@ export function makeSheet(auth: AuthLike): SheetClient {
 
       const list = await http.get<DriveListResponse>(
         searchUrl,
-        "ensureWorkspace: search",
+        "findWorkspace: search",
       );
+      return list.files.length > 0 ? list.files[0]!.id : null;
+    },
 
-      if (list.files.length > 0) {
-        return { spreadsheetId: list.files[0]!.id };
+    async ensureWorkspace(year, folderId) {
+      const name = spreadsheetName(year);
+      const existing = await this.findWorkspace(year, folderId);
+      if (existing !== null) {
+        return { spreadsheetId: existing };
       }
 
       // Create the spreadsheet via the Sheets API, declaring the three base

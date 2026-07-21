@@ -238,6 +238,62 @@ describe("makeSheet — ensureWorkspace (found)", () => {
   });
 });
 
+// ── makeSheet — findWorkspace ─────────────────────────────────────────────────
+
+describe("makeSheet — findWorkspace (found)", () => {
+  let sheet: SheetClient;
+  let fetchMock: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    sheet = makeSheet(fakeAuth());
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("returns the id of the matching spreadsheet without creating anything", async () => {
+    fetchMock.mockResolvedValue(
+      okJson({ files: [{ id: "prev-ss-id", name: spreadsheetName(2025) }] }),
+    );
+
+    const result = await sheet.findWorkspace(2025, "folder-id-1");
+
+    expect(fetchMock).toHaveBeenCalledOnce();
+    const { url, method } = captureCall(fetchMock);
+    expect(method).toBe("GET");
+    const decoded = decodeURIComponent(url);
+    expect(decoded).toContain("DogWalks_2025");
+    expect(decoded).toContain("folder-id-1");
+    expect(result).toBe("prev-ss-id");
+  });
+});
+
+describe("makeSheet — findWorkspace (not found)", () => {
+  let sheet: SheetClient;
+  let fetchMock: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    sheet = makeSheet(fakeAuth());
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("returns null when no spreadsheet matches", async () => {
+    fetchMock.mockResolvedValue(okJson({ files: [] }));
+
+    const result = await sheet.findWorkspace(2025, "folder-id-1");
+
+    expect(result).toBeNull();
+  });
+});
+
 // ── makeSheet — ensureWorkspace (not found → create) ─────────────────────────
 
 describe("makeSheet — ensureWorkspace (not found → create)", () => {
