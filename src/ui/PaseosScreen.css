@@ -44,10 +44,21 @@
   gap: 2px;
 }
 
+.paseos-screen__dog-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
 .paseos-screen__dog-name {
   font-size: 15px;
   font-weight: 500;
   color: #111827;
+}
+
+.paseos-screen__dog-notas {
+  font-size: 13px;
+  color: #6b7280;
 }
 
 .paseos-screen__timer {

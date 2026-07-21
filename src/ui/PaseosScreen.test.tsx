@@ -95,6 +95,17 @@ describe("PaseosScreen — dog list", () => {
     expect(screen.getByText("Luna")).toBeInTheDocument();
   });
 
+  it("renders a dog's notas beneath its name when present", async () => {
+    const { store, outbox } = await makeStore();
+    await store.putCliente({ id: "c1", nombre: "Ana", activo: true, creadoEn: BASE_TIME.toISOString() });
+    await store.putMascota({ id: "m1", clienteId: "c1", nombre: "Rex", notas: "Muerde a extraños", activa: true, creadoEn: BASE_TIME.toISOString() });
+
+    renderPaseos(store, outbox);
+    await waitFor(() => expect(screen.getByText("Rex")).toBeInTheDocument());
+
+    expect(screen.getByText("Muerde a extraños")).toBeInTheDocument();
+  });
+
   it("shows an Iniciar button for each dog", async () => {
     const { store, outbox } = await makeStore();
     await store.putCliente({ id: "c1", nombre: "Ana", activo: true, creadoEn: BASE_TIME.toISOString() });

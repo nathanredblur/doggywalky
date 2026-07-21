@@ -1,6 +1,64 @@
 import { type FormEvent, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { useAppState } from "@/app/AppState";
+import type { Mascota } from "@/domain/types";
+
+interface MascotaEditFormProps {
+  mascota: Mascota;
+  onGuardar: (mascota: Mascota) => Promise<void>;
+  onCancelar: () => void;
+}
+
+function MascotaEditForm({ mascota, onGuardar, onCancelar }: MascotaEditFormProps) {
+  const [nombre, setNombre] = useState(mascota.nombre);
+  const [notas, setNotas] = useState(mascota.notas ?? "");
+
+  async function guardar(e: FormEvent, activa: boolean) {
+    e.preventDefault();
+    if (!nombre.trim()) return;
+    const notasTrim = notas.trim();
+    const actualizada: Mascota = { ...mascota, nombre: nombre.trim(), activa };
+    if (notasTrim) {
+      actualizada.notas = notasTrim;
+    } else {
+      delete actualizada.notas;
+    }
+    await onGuardar(actualizada);
+  }
+
+  return (
+    <form onSubmit={(e) => void guardar(e, mascota.activa)} style={{ marginTop: "0.5rem" }}>
+      <div>
+        <label htmlFor={`mascota-nombre-${mascota.id}`}>Nombre de la mascota</label>
+        <input
+          id={`mascota-nombre-${mascota.id}`}
+          type="text"
+          value={nombre}
+          onChange={(e) => setNombre(e.target.value)}
+          autoFocus
+          required
+        />
+      </div>
+      <div>
+        <label htmlFor={`mascota-notas-${mascota.id}`}>Notas de la mascota</label>
+        <textarea
+          id={`mascota-notas-${mascota.id}`}
+          value={notas}
+          onChange={(e) => setNotas(e.target.value)}
+        />
+      </div>
+      <div style={{ display: "flex", gap: "0.5rem", marginTop: "0.25rem", flexWrap: "wrap" }}>
+        <button type="submit">Guardar mascota</button>
+        <button type="button" onClick={(e) => void guardar(e, false)}>
+          Archivar
+        </button>
+        <button type="button" onClick={onCancelar}>
+          Cancelar
+        </button>
+      </div>
+    </form>
+  );
+}
 
 interface ClienteDetailScreenProps {
   onShare?: (clienteId: string) => Promise<string>;
@@ -32,11 +90,13 @@ export function ClienteDetailScreen({ onShare }: ClienteDetailScreenProps) {
     saldoDe,
     estadoDe,
     agregarMascota,
+    editarMascota,
     editarMovimiento,
     anularMovimiento,
   } = useAppState();
 
   const [showMascotaForm, setShowMascotaForm] = useState(false);
+  const [editandoMascota, setEditandoMascota] = useState<string | null>(null);
   const [mascotaNombre, setMascotaNombre] = useState("");
   const [share, setShare] = useState<ShareState>({ status: "idle" });
   const [editandoMov, setEditandoMov] = useState<string | null>(null);
@@ -137,7 +197,32 @@ export function ClienteDetailScreen({ onShare }: ClienteDetailScreenProps) {
         ) : (
           <ul>
             {mascotasCliente.map((m) => (
-              <li key={m.id}>{m.nombre}{!m.activa && " (inactiva)"}</li>
+              <li key={m.id}>
+                <span>
+                  {m.nombre}
+                  {!m.activa && " (inactiva)"}
+                </span>{" "}
+                <button
+                  type="button"
+                  aria-label={`Editar perro ${m.nombre}`}
+                  onClick={() => setEditandoMascota(m.id)}
+                >
+                  Editar perro
+                </button>
+                {m.notas && (
+                  <div style={{ fontSize: "13px", color: "#6b7280" }}>{m.notas}</div>
+                )}
+                {editandoMascota === m.id && (
+                  <MascotaEditForm
+                    mascota={m}
+                    onGuardar={async (actualizada) => {
+                      await editarMascota(actualizada);
+                      setEditandoMascota(null);
+                    }}
+                    onCancelar={() => setEditandoMascota(null)}
+                  />
+                )}
+              </li>
             ))}
           </ul>
         )}

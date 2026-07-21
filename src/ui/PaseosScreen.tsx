@@ -147,7 +147,12 @@ export function PaseosScreen({ now = () => new Date() }: PaseosScreenProps) {
                     const isWalking = activeWalkMascotaIds.has(mascota.id);
                     return (
                       <li key={mascota.id} className="paseos-screen__dog-item">
-                        <span className="paseos-screen__dog-name">{mascota.nombre}</span>
+                        <div className="paseos-screen__dog-info">
+                          <span className="paseos-screen__dog-name">{mascota.nombre}</span>
+                          {mascota.notas && (
+                            <span className="paseos-screen__dog-notas">{mascota.notas}</span>
+                          )}
+                        </div>
                         <button
                           type="button"
                           className="paseos-screen__btn paseos-screen__btn--iniciar"

@@ -408,3 +408,54 @@ describe("ClienteDetailScreen — agregar perro", () => {
     expect(ops.some((o) => o.tipo === "crear_mascota")).toBe(true);
   });
 });
+
+describe("ClienteDetailScreen — editar perro", () => {
+  it("edits a mascota's nombre and notas via the inline form", async () => {
+    const { store, outbox } = await makeStore();
+    await store.putCliente({ id: "c1", nombre: "Ana García", activo: true, creadoEn: BASE_TIME.toISOString() });
+    await store.putMascota({ id: "d1", clienteId: "c1", nombre: "Rex", activa: true, creadoEn: BASE_TIME.toISOString() });
+
+    const user = userEvent.setup();
+    renderDetail(store, outbox, "c1");
+    await waitFor(() => expect(screen.getByText("Rex")).toBeInTheDocument());
+
+    await user.click(screen.getByRole("button", { name: /editar perro/i }));
+
+    const nombreInput = await screen.findByLabelText(/nombre de la mascota/i);
+    await user.clear(nombreInput);
+    await user.type(nombreInput, "Rex II");
+    const notasInput = screen.getByLabelText(/notas de la mascota/i);
+    await user.type(notasInput, "Muerde a extraños");
+    await user.click(screen.getByRole("button", { name: /guardar mascota/i }));
+
+    await waitFor(async () => {
+      const stored = (await store.getMascotas()).find((m) => m.id === "d1");
+      expect(stored?.nombre).toBe("Rex II");
+      expect(stored?.notas).toBe("Muerde a extraños");
+      expect(stored?.activa).toBe(true);
+    });
+
+    const ops = await outbox.pending();
+    expect(ops.some((o) => o.tipo === "actualizar_mascota")).toBe(true);
+  });
+
+  it("archives a mascota (activa=false) via the edit form", async () => {
+    const { store, outbox } = await makeStore();
+    await store.putCliente({ id: "c1", nombre: "Ana García", activo: true, creadoEn: BASE_TIME.toISOString() });
+    await store.putMascota({ id: "d1", clienteId: "c1", nombre: "Rex", activa: true, creadoEn: BASE_TIME.toISOString() });
+
+    const user = userEvent.setup();
+    renderDetail(store, outbox, "c1");
+    await waitFor(() => expect(screen.getByText("Rex")).toBeInTheDocument());
+
+    await user.click(screen.getByRole("button", { name: /editar perro/i }));
+    await screen.findByLabelText(/nombre de la mascota/i);
+    await user.click(screen.getByRole("button", { name: /archivar/i }));
+
+    await waitFor(async () => {
+      const stored = (await store.getMascotas()).find((m) => m.id === "d1");
+      expect(stored?.activa).toBe(false);
+    });
+    await waitFor(() => expect(screen.getByText(/\(inactiva\)/)).toBeInTheDocument());
+  });
+});
