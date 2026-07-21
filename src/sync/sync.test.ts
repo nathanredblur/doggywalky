@@ -407,6 +407,10 @@ describe("pushPending – network error stops processing", () => {
     (deps.local.getMovimientosPorMes as ReturnType<typeof vi.fn>).mockResolvedValue([movOk]);
     (deps.local.getSaldosIniciales as ReturnType<typeof vi.fn>).mockResolvedValue([]);
 
+    // The Movimientos tab already carries its header, so no header append runs
+    // for the movimiento op — keeping the appendRows sequence below intact.
+    (deps.sheets.readTab as ReturnType<typeof vi.fn>).mockResolvedValue([[...HEADERS.movimientos]]);
+
     // First appendRows (the movimiento) succeeds; the crear_cliente fails.
     (deps.sheets.appendRows as ReturnType<typeof vi.fn>)
       .mockResolvedValueOnce(undefined)
@@ -883,6 +887,180 @@ describe("ensurePeriodo – writes Movimientos header when tab is newly created"
       ([sid, t, rows]) => sid === SS_ID && t === tab && rows[0]?.join(",") === HEADERS.movimientos.join(","),
     );
     expect(headerCall).toBeUndefined();
+  });
+});
+
+// ── pushPending – Movimientos header guaranteed on the write path ─────────────
+
+describe("pushPending – ensures Movimientos header before movement writes", () => {
+  const movHeader = [...HEADERS.movimientos];
+
+  it("appends the header to an empty existing tab before the movimiento (bug 1)", async () => {
+    const mov = makeMovimiento({ fechaHora: "2026-07-15T10:00:00Z" });
+    const op: Operacion = { id: "op-h1", tipo: "agregar_movimiento", payload: mov };
+    const tab = movimientosTab("2026-07");
+
+    const deps = makeFakeDeps();
+    (deps.outbox.pending as ReturnType<typeof vi.fn>).mockResolvedValue([op]);
+    // Tab exists (ensureTab false) but is empty (readTab []).
+    (deps.sheets.ensureTab as ReturnType<typeof vi.fn>).mockResolvedValue(false);
+    (deps.sheets.readTab as ReturnType<typeof vi.fn>).mockResolvedValue([]);
+
+    const appendCalls: string[][][] = [];
+    (deps.sheets.appendRows as ReturnType<typeof vi.fn>).mockImplementation(
+      (_sid, _tab, rows: string[][]) => {
+        appendCalls.push(rows);
+        return Promise.resolve();
+      },
+    );
+
+    const sync = createSync(deps);
+    await sync.pushPending();
+
+    // Header appended to the tab, then the movimiento row.
+    const tabAppends = (deps.sheets.appendRows as ReturnType<typeof vi.fn>).mock.calls.filter(
+      ([, t]) => t === tab,
+    );
+    expect(tabAppends).toHaveLength(2);
+    expect(tabAppends[0]![2]).toEqual([movHeader]);
+    expect(tabAppends[1]![2]).toEqual([movimientoAFila(mov)]);
+  });
+
+  it("creates the missing tab then appends the header before the movimiento (bug 1)", async () => {
+    const mov = makeMovimiento({ fechaHora: "2026-07-15T10:00:00Z" });
+    const op: Operacion = { id: "op-h2", tipo: "agregar_movimiento", payload: mov };
+    const tab = movimientosTab("2026-07");
+
+    const deps = makeFakeDeps();
+    (deps.outbox.pending as ReturnType<typeof vi.fn>).mockResolvedValue([op]);
+    // Tab was just created.
+    (deps.sheets.ensureTab as ReturnType<typeof vi.fn>).mockResolvedValue(true);
+    (deps.sheets.readTab as ReturnType<typeof vi.fn>).mockResolvedValue([]);
+
+    const sync = createSync(deps);
+    await sync.pushPending();
+
+    expect(deps.sheets.ensureTab).toHaveBeenCalledWith(SS_ID, tab);
+    const tabAppends = (deps.sheets.appendRows as ReturnType<typeof vi.fn>).mock.calls.filter(
+      ([, t]) => t === tab,
+    );
+    expect(tabAppends[0]![2]).toEqual([movHeader]);
+    expect(tabAppends[1]![2]).toEqual([movimientoAFila(mov)]);
+  });
+
+  it("does NOT append a header when the tab already has one", async () => {
+    const mov = makeMovimiento({ fechaHora: "2026-07-15T10:00:00Z" });
+    const op: Operacion = { id: "op-h3", tipo: "agregar_movimiento", payload: mov };
+    const tab = movimientosTab("2026-07");
+
+    const deps = makeFakeDeps();
+    (deps.outbox.pending as ReturnType<typeof vi.fn>).mockResolvedValue([op]);
+    (deps.sheets.ensureTab as ReturnType<typeof vi.fn>).mockResolvedValue(false);
+    (deps.sheets.readTab as ReturnType<typeof vi.fn>).mockResolvedValue([movHeader]);
+
+    const sync = createSync(deps);
+    await sync.pushPending();
+
+    const tabAppends = (deps.sheets.appendRows as ReturnType<typeof vi.fn>).mock.calls.filter(
+      ([, t]) => t === tab,
+    );
+    // Only the movimiento row — no header re-append.
+    expect(tabAppends).toHaveLength(1);
+    expect(tabAppends[0]![2]).toEqual([movimientoAFila(mov)]);
+  });
+
+  it("ensures the header at most once for two movimiento ops in the same pass", async () => {
+    const mov1 = makeMovimiento({ id: "mv-a", fechaHora: "2026-07-15T10:00:00Z" });
+    const mov2 = makeMovimiento({ id: "mv-b", fechaHora: "2026-07-16T10:00:00Z" });
+    const ops: Operacion[] = [
+      { id: "op-m1", tipo: "agregar_movimiento", payload: mov1 },
+      { id: "op-m2", tipo: "agregar_movimiento", payload: mov2 },
+    ];
+    const tab = movimientosTab("2026-07");
+
+    const deps = makeFakeDeps();
+    (deps.outbox.pending as ReturnType<typeof vi.fn>).mockResolvedValue(ops);
+    (deps.sheets.ensureTab as ReturnType<typeof vi.fn>).mockResolvedValue(false);
+    (deps.sheets.readTab as ReturnType<typeof vi.fn>).mockResolvedValue([]);
+
+    const sync = createSync(deps);
+    await sync.pushPending();
+
+    const headerAppends = (deps.sheets.appendRows as ReturnType<typeof vi.fn>).mock.calls.filter(
+      ([, t, rows]) => t === tab && (rows[0] as string[]).join(",") === movHeader.join(","),
+    );
+    expect(headerAppends).toHaveLength(1);
+    // ensureTab consulted at most once for that tab within the pass.
+    const ensureTabCalls = (deps.sheets.ensureTab as ReturnType<typeof vi.fn>).mock.calls.filter(
+      ([, t]) => t === tab,
+    );
+    expect(ensureTabCalls).toHaveLength(1);
+  });
+
+  it("finishing a walk updates the existing row instead of duplicating (bug 2 ghost)", async () => {
+    // Simulate a recreated/empty tab, then push start + finish for the same paseo.
+    const paseoStart = makeMovimiento({
+      id: "paseo-1",
+      tipo: "paseo",
+      fechaHora: "2026-07-15T10:00:00Z",
+      inicio: "2026-07-15T10:00:00Z",
+      horas: 0,
+    });
+    const paseoFinish = makeMovimiento({
+      id: "paseo-1",
+      tipo: "paseo",
+      fechaHora: "2026-07-15T10:00:00Z",
+      inicio: "2026-07-15T10:00:00Z",
+      fin: "2026-07-15T10:30:00Z",
+      horas: -0.5,
+    });
+    const ops: Operacion[] = [
+      { id: "op-start", tipo: "agregar_movimiento", payload: paseoStart },
+      { id: "op-finish", tipo: "actualizar_movimiento", payload: paseoFinish },
+    ];
+    const tab = movimientosTab("2026-07");
+
+    const deps = makeFakeDeps();
+    (deps.outbox.pending as ReturnType<typeof vi.fn>).mockResolvedValue(ops);
+    (deps.sheets.ensureTab as ReturnType<typeof vi.fn>).mockResolvedValue(false);
+
+    // Model tab state realistically: starts empty, then holds [header, startRow]
+    // once the header + start row have been written.
+    let tabRows: string[][] = [];
+    (deps.sheets.readTab as ReturnType<typeof vi.fn>).mockImplementation((_sid, t) =>
+      Promise.resolve(t === tab ? [...tabRows] : []),
+    );
+    (deps.sheets.appendRows as ReturnType<typeof vi.fn>).mockImplementation(
+      (_sid, t, rows: string[][]) => {
+        if (t === tab) tabRows = [...tabRows, ...rows];
+        return Promise.resolve();
+      },
+    );
+
+    const sync = createSync(deps);
+    await sync.pushPending();
+
+    // Header written exactly once.
+    const headerAppends = (deps.sheets.appendRows as ReturnType<typeof vi.fn>).mock.calls.filter(
+      ([, t, rows]) => t === tab && (rows[0] as string[]).join(",") === movHeader.join(","),
+    );
+    expect(headerAppends).toHaveLength(1);
+
+    // The finish op updated the existing row at spreadsheet row 2 (header=row 1).
+    expect(deps.sheets.updateRow).toHaveBeenCalledWith(
+      SS_ID,
+      tab,
+      2,
+      movimientoAFila(paseoFinish),
+    );
+
+    // Movimiento rows appended: only the start row — the finish did NOT append.
+    const movAppends = (deps.sheets.appendRows as ReturnType<typeof vi.fn>).mock.calls.filter(
+      ([, t, rows]) =>
+        t === tab && (rows[0] as string[]).join(",") !== movHeader.join(","),
+    );
+    expect(movAppends).toHaveLength(1);
+    expect(movAppends[0]![2]).toEqual([movimientoAFila(paseoStart)]);
   });
 });
 

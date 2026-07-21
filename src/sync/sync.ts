@@ -78,6 +78,49 @@ function findRowIndex(rows: string[][], id: string): number | null {
 }
 
 /**
+ * Guarantee the Movimientos `tab` exists and carries its header row before any
+ * append/upsert of a movimiento. This closes the gap where a tab deleted and
+ * recreated mid-session (i.e. without re-running ensurePeriodo at login) stays
+ * headerless, which in turn breaks findRowIndex's "row 1 is the header"
+ * assumption and produces duplicate/ghost rows.
+ *
+ * Rules (clean-sheet scope):
+ * - Tab MISSING → create it (ensureTab) and append the header.
+ * - Tab EMPTY (0 rows) → append the header (lands at row 1).
+ * - Tab's first row IS the header → no-op.
+ * - Tab NON-EMPTY but first row is NOT the header → left untouched (an already
+ *   corrupted tab is out of scope; the user validates from a clean sheet).
+ *
+ * `ensured` memoizes per pushPending pass so the header is guaranteed at most
+ * once per tab per flush, while still re-checking on the next flush (a tab
+ * recreated between flushes must be re-ensured).
+ */
+async function ensureMovimientosHeader(
+  deps: SyncDeps,
+  spreadsheetId: string,
+  tab: string,
+  ensured: Set<string>,
+): Promise<void> {
+  if (ensured.has(tab)) return;
+  ensured.add(tab);
+
+  const created = await deps.sheets.ensureTab(spreadsheetId, tab);
+  if (created) {
+    await deps.sheets.appendRows(spreadsheetId, tab, [[...HEADERS.movimientos]]);
+    return;
+  }
+
+  const rows = await deps.sheets.readTab(spreadsheetId, tab);
+  const primeraFila = rows[0];
+  if (primeraFila === undefined) {
+    // Existing but empty tab (the recreated-empty case) → header at row 1.
+    await deps.sheets.appendRows(spreadsheetId, tab, [[...HEADERS.movimientos]]);
+  }
+  // A non-empty tab whose first row is not the header is intentionally left
+  // untouched (out of scope).
+}
+
+/**
  * Update the row with `id` in `tab`, or append it when absent. Locating a row
  * requires reading the tab; the header occupies row 1 so data starts at row 2.
  */
@@ -106,6 +149,7 @@ async function applyOp(
   op: Operacion,
   spreadsheetId: string,
   deps: SyncDeps,
+  ensuredMovimientos: Set<string>,
 ): Promise<string | null> {
   switch (op.tipo) {
     case "crear_cliente":
@@ -126,12 +170,14 @@ async function applyOp(
 
     case "agregar_movimiento": {
       const tab = movimientosTab(mesDe(op.payload.fechaHora));
+      await ensureMovimientosHeader(deps, spreadsheetId, tab, ensuredMovimientos);
       await deps.sheets.appendRows(spreadsheetId, tab, [movimientoAFila(op.payload)]);
       return op.payload.clienteId;
     }
 
     case "actualizar_movimiento": {
       const tab = movimientosTab(mesDe(op.payload.fechaHora));
+      await ensureMovimientosHeader(deps, spreadsheetId, tab, ensuredMovimientos);
       await upsertRow(deps, spreadsheetId, tab, op.payload.id, movimientoAFila(op.payload));
       return op.payload.clienteId;
     }
@@ -276,9 +322,14 @@ export function createSync(deps: SyncDeps): Sync {
         // snapshots of clients whose movimientos were already applied + synced.
         const affectedClients = new Set<string>();
 
+        // Memoize which Movimientos tabs already had their header guaranteed in
+        // this pass. Fresh per flush so a tab recreated between flushes is
+        // re-ensured on the next one.
+        const ensuredMovimientos = new Set<string>();
+
         try {
           for (const op of ops) {
-            const clienteAfectado = await applyOp(op, spreadsheetId, deps);
+            const clienteAfectado = await applyOp(op, spreadsheetId, deps, ensuredMovimientos);
             if (clienteAfectado !== null) affectedClients.add(clienteAfectado);
             // Mark synced only after the op was applied to sheets.
             await deps.outbox.markSynced(op.id);
