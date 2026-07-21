@@ -1,7 +1,11 @@
 // ── Public interface ──────────────────────────────────────────────────────────
 
+export interface RequestTokenOpts {
+  silent?: boolean;
+}
+
 export interface TokenClient {
-  requestToken(opts?: { silent?: boolean }): Promise<{ accessToken: string; expiresAt: number }>;
+  requestToken(opts?: RequestTokenOpts): Promise<{ accessToken: string; expiresAt: number }>;
 }
 
 export interface Auth {
@@ -15,11 +19,25 @@ export interface Auth {
 // Safety margin: treat token as expired 60s before its actual expiry.
 const SAFETY_MARGIN_MS = 60_000;
 
+// Rejects if the wrapped promise does not settle within ms milliseconds.
+async function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error("timeout")), ms);
+  });
+  try {
+    return await Promise.race([promise, timeout]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
 // ── createAuth ────────────────────────────────────────────────────────────────
 
 export function createAuth(
   tokenClient: TokenClient,
   now: () => number = () => Date.now(),
+  silentTimeoutMs = 9000,
 ): Auth {
   let cachedToken: string | null = null;
   let cachedExpiresAt: number | null = null;
@@ -30,7 +48,7 @@ export function createAuth(
     return now() < cachedExpiresAt - SAFETY_MARGIN_MS;
   }
 
-  async function fetchAndCache(opts?: { silent?: boolean }): Promise<string> {
+  async function fetchAndCache(opts?: RequestTokenOpts): Promise<string> {
     const result = await tokenClient.requestToken(opts);
     cachedToken = result.accessToken;
     cachedExpiresAt = result.expiresAt;
@@ -55,9 +73,11 @@ export function createAuth(
 
     // Re-acquire a token without any consent UI. Succeeds only when the user
     // still has an active Google session with prior consent. Never throws.
+    // A timeout guards against a GIS request that never resolves or rejects,
+    // so the caller always gets an answer and can fall back to the login UI.
     async signInSilently(): Promise<boolean> {
       try {
-        await fetchAndCache({ silent: true });
+        await withTimeout(fetchAndCache({ silent: true }), silentTimeoutMs);
         return true;
       } catch {
         cachedToken = null;
@@ -88,6 +108,7 @@ declare global {
             client_id: string;
             scope: string;
             callback: (resp: { access_token: string; expires_in: number; error?: string }) => void;
+            error_callback?: (err: { type?: string; message?: string }) => void;
           }): { requestAccessToken(overrideConfig?: { prompt?: string }): void };
         };
       };
@@ -148,6 +169,12 @@ export function gisTokenClient(clientId: string, scopes: string): TokenClient {
               accessToken: resp.access_token,
               expiresAt: Date.now() + resp.expires_in * 1000,
             });
+          },
+          // Non-OAuth failures (popup blocked, or a silent prompt:"" request
+          // with no active session) surface here — reject so the caller can
+          // fall back instead of the promise hanging forever.
+          error_callback(err) {
+            reject(new Error(`GIS error: ${err?.type ?? "unknown"}`));
           },
         });
         // Empty prompt = no consent UI; GIS returns a token only when the user

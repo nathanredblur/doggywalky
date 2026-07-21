@@ -213,6 +213,25 @@ describe("createAuth — signInSilently", () => {
     expect(calls).toEqual([{ silent: true }, undefined]);
   });
 
+  it("returns false when the silent request never settles (timeout)", async () => {
+    vi.useFakeTimers();
+    try {
+      // requestToken returns a promise that never resolves nor rejects.
+      const client: TokenClient = { requestToken: () => new Promise<never>(() => {}) };
+      const auth = createAuth(client, () => 1_000_000, 8000);
+      const onExpiry = vi.fn();
+      auth.onExpiry(onExpiry);
+
+      const pending = auth.signInSilently();
+      await vi.advanceTimersByTimeAsync(8000);
+
+      expect(await pending).toBe(false);
+      expect(onExpiry).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("normal signIn path calls requestToken without silent opts", async () => {
     let t = 1_000_000;
     const now = () => t;

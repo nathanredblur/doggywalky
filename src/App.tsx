@@ -289,6 +289,7 @@ function LoginGate() {
         // ensurePeriodo/enterApp failed — fall through to the login screen.
       }
       localStorage.removeItem(SIGNED_IN_KEY);
+      setSignInError(null);
       setAuthStatus("needs-login");
     })();
   }, [enterApp]);
@@ -314,7 +315,7 @@ function LoginGate() {
 
   if (authStatus === "checking") {
     return (
-      <main className="login-screen">
+      <main className="login-screen" role="status" aria-busy="true">
         <div className="login-screen__card">
           <p className="login-screen__subtitle">Cargando…</p>
         </div>
