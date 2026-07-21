@@ -28,6 +28,14 @@ function newId() {
   return `id-${idCounter}`;
 }
 
+function setClipboard(value: { writeText: (text: string) => Promise<void> } | undefined) {
+  Object.defineProperty(navigator, "clipboard", {
+    value,
+    configurable: true,
+    writable: true,
+  });
+}
+
 async function makeStore() {
   const { storeDb, outboxDb } = freshNames();
   const store = new LocalStore(storeDb);
@@ -43,10 +51,10 @@ function renderDetail(
   store: LocalStore,
   outbox: Outbox,
   clienteId: string,
-  onShare?: () => Promise<void>,
+  onShare?: (clienteId: string) => Promise<string>,
 ) {
   const sync = makeFakeSync();
-  const shareFn = onShare ?? (() => Promise.resolve());
+  const shareFn = onShare ?? (() => Promise.resolve("https://example.com/link"));
   return render(
     <MemoryRouter initialEntries={[`/clientes/${clienteId}`]}>
       <AppStateProvider
@@ -143,7 +151,7 @@ describe("ClienteDetailScreen — actions", () => {
     const { store, outbox } = await makeStore();
     await store.putCliente({ id: "c1", nombre: "Ana García", activo: true, creadoEn: BASE_TIME.toISOString() });
 
-    const shareFn = vi.fn().mockResolvedValue(undefined);
+    const shareFn = vi.fn().mockResolvedValue("https://example.com/c1");
     const user = userEvent.setup();
     renderDetail(store, outbox, "c1", shareFn);
 
@@ -151,6 +159,87 @@ describe("ClienteDetailScreen — actions", () => {
     await user.click(screen.getByRole("button", { name: /compartir/i }));
 
     expect(shareFn).toHaveBeenCalledOnce();
+    expect(shareFn).toHaveBeenCalledWith("c1");
+  });
+
+  it("shows success feedback and copies the link when clipboard is available", async () => {
+    const { store, outbox } = await makeStore();
+    await store.putCliente({ id: "c1", nombre: "Ana García", activo: true, creadoEn: BASE_TIME.toISOString() });
+
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    const shareFn = vi.fn().mockResolvedValue("https://example.com/c1");
+    const user = userEvent.setup();
+    const original = navigator.clipboard;
+    setClipboard({ writeText });
+    renderDetail(store, outbox, "c1", shareFn);
+
+    await waitFor(() => expect(screen.getByText("Ana García")).toBeInTheDocument());
+    await user.click(screen.getByRole("button", { name: /compartir/i }));
+
+    const status = await screen.findByRole("status");
+    expect(status).toHaveTextContent("https://example.com/c1");
+    expect(status).toHaveTextContent(/copiado/i);
+    expect(writeText).toHaveBeenCalledWith("https://example.com/c1");
+
+    setClipboard(original);
+  });
+
+  it("shows an alert with the error message when onShare rejects", async () => {
+    const { store, outbox } = await makeStore();
+    await store.putCliente({ id: "c1", nombre: "Ana García", activo: true, creadoEn: BASE_TIME.toISOString() });
+
+    const shareFn = vi.fn().mockRejectedValue(new Error("Sin conexión a Drive"));
+    const user = userEvent.setup();
+    renderDetail(store, outbox, "c1", shareFn);
+
+    await waitFor(() => expect(screen.getByText("Ana García")).toBeInTheDocument());
+    await user.click(screen.getByRole("button", { name: /compartir/i }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(/no se pudo compartir el link/i);
+    expect(alert).toHaveTextContent(/Sin conexión a Drive/i);
+  });
+
+  it("still shows the link for manual copy when clipboard write rejects", async () => {
+    const { store, outbox } = await makeStore();
+    await store.putCliente({ id: "c1", nombre: "Ana García", activo: true, creadoEn: BASE_TIME.toISOString() });
+
+    const writeText = vi.fn().mockRejectedValue(new Error("denied"));
+    const shareFn = vi.fn().mockResolvedValue("https://example.com/c1");
+    const user = userEvent.setup();
+    const original = navigator.clipboard;
+    setClipboard({ writeText });
+    renderDetail(store, outbox, "c1", shareFn);
+
+    await waitFor(() => expect(screen.getByText("Ana García")).toBeInTheDocument());
+    await user.click(screen.getByRole("button", { name: /compartir/i }));
+
+    const status = await screen.findByRole("status");
+    expect(status).toHaveTextContent("https://example.com/c1");
+    expect(status).not.toHaveTextContent(/copiado/i);
+    expect(screen.getByRole("button", { name: /copiar/i })).toBeInTheDocument();
+
+    setClipboard(original);
+  });
+
+  it("still shows the link for manual copy when clipboard API is unavailable", async () => {
+    const { store, outbox } = await makeStore();
+    await store.putCliente({ id: "c1", nombre: "Ana García", activo: true, creadoEn: BASE_TIME.toISOString() });
+
+    const shareFn = vi.fn().mockResolvedValue("https://example.com/c1");
+    const user = userEvent.setup();
+    const original = navigator.clipboard;
+    setClipboard(undefined);
+    renderDetail(store, outbox, "c1", shareFn);
+
+    await waitFor(() => expect(screen.getByText("Ana García")).toBeInTheDocument());
+    await user.click(screen.getByRole("button", { name: /compartir/i }));
+
+    const status = await screen.findByRole("status");
+    expect(status).toHaveTextContent("https://example.com/c1");
+    expect(screen.getByRole("button", { name: /copiar/i })).toBeInTheDocument();
+
+    setClipboard(original);
   });
 
   it("Agregar horas button navigates to add-hours route", async () => {

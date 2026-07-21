@@ -155,7 +155,7 @@ function AuthenticatedShell({ singletons, folderId, onSignOut }: AuthenticatedSh
   }, []);
 
   const handleShare = useCallback(
-    async (clienteId: string): Promise<void> => {
+    async (clienteId: string): Promise<string> => {
       const nowIso = new Date().toISOString();
       const mes = mesDe(nowIso);
       const [cliente, saldosIniciales, movimientosMes] = await Promise.all([
@@ -175,8 +175,7 @@ function AuthenticatedShell({ singletons, folderId, onSignOut }: AuthenticatedSh
       await drive.upsertClientSnapshot(clienteId, folderId, snapshot);
       // Register so future pushPending refreshes this snapshot automatically.
       await store.addClienteConLink(clienteId);
-      const link = await drive.getShareLink(clienteId, folderId);
-      await navigator.clipboard.writeText(link);
+      return await drive.getShareLink(clienteId, folderId);
     },
     [drive, store, folderId],
   );

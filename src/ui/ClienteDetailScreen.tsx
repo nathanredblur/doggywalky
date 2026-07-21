@@ -3,7 +3,23 @@ import { useParams, useNavigate } from "react-router-dom";
 import { useAppState } from "@/app/AppState";
 
 interface ClienteDetailScreenProps {
-  onShare?: (clienteId: string) => Promise<void>;
+  onShare?: (clienteId: string) => Promise<string>;
+}
+
+type ShareState =
+  | { status: "idle" }
+  | { status: "sharing" }
+  | { status: "done"; link: string; copied: boolean }
+  | { status: "error"; message: string };
+
+async function copyToClipboard(link: string): Promise<boolean> {
+  if (!navigator.clipboard?.writeText) return false;
+  try {
+    await navigator.clipboard.writeText(link);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function ClienteDetailScreen({ onShare }: ClienteDetailScreenProps) {
@@ -13,6 +29,7 @@ export function ClienteDetailScreen({ onShare }: ClienteDetailScreenProps) {
 
   const [showMascotaForm, setShowMascotaForm] = useState(false);
   const [mascotaNombre, setMascotaNombre] = useState("");
+  const [share, setShare] = useState<ShareState>({ status: "idle" });
 
   const cliente = clientes.find((c) => c.id === id);
 
@@ -31,9 +48,21 @@ export function ClienteDetailScreen({ onShare }: ClienteDetailScreenProps) {
   const movimientos = movimientosMes.filter((m) => m.clienteId === clienteId);
 
   async function handleShare() {
-    if (onShare) {
-      await onShare(clienteId);
+    if (!onShare) return;
+    setShare({ status: "sharing" });
+    try {
+      const link = await onShare(clienteId);
+      const copied = await copyToClipboard(link);
+      setShare({ status: "done", link, copied });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Error desconocido";
+      setShare({ status: "error", message });
     }
+  }
+
+  async function handleCopiar(link: string) {
+    const copied = await copyToClipboard(link);
+    setShare({ status: "done", link, copied });
   }
 
   async function handleGuardarMascota(e: FormEvent) {
@@ -151,8 +180,9 @@ export function ClienteDetailScreen({ onShare }: ClienteDetailScreenProps) {
           <button
             type="button"
             onClick={() => void handleShare()}
+            disabled={share.status === "sharing"}
           >
-            Compartir link
+            {share.status === "sharing" ? "Compartiendo…" : "Compartir link"}
           </button>
           <button
             type="button"
@@ -161,6 +191,35 @@ export function ClienteDetailScreen({ onShare }: ClienteDetailScreenProps) {
             Editar
           </button>
         </div>
+        {share.status === "done" && (
+          <div
+            role="status"
+            style={{
+              marginTop: "0.75rem",
+              padding: "0.5rem",
+              border: "1px solid #ccc",
+              borderRadius: "4px",
+            }}
+          >
+            {share.copied ? (
+              <p style={{ margin: "0 0 0.25rem", color: "#0a0" }}>Link copiado ✓</p>
+            ) : (
+              <button
+                type="button"
+                onClick={() => void handleCopiar(share.link)}
+                style={{ marginBottom: "0.25rem" }}
+              >
+                Copiar
+              </button>
+            )}
+            <p style={{ margin: 0, wordBreak: "break-all", userSelect: "all" }}>{share.link}</p>
+          </div>
+        )}
+        {share.status === "error" && (
+          <p role="alert" style={{ marginTop: "0.75rem", color: "#c00" }}>
+            No se pudo compartir el link: {share.message}
+          </p>
+        )}
       </section>
     </main>
   );
