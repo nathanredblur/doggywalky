@@ -436,6 +436,7 @@ describe("refresh – unchanged modifiedTime", () => {
     const deps = makeFakeDeps();
     (deps.local.getSyncCursor as ReturnType<typeof vi.fn>).mockResolvedValue({
       modifiedTime: "2026-07-20T09:00:00Z",
+      mes: "2026-07",
       lastRow: 2,
     });
     (deps.sheets.getModifiedTime as ReturnType<typeof vi.fn>).mockResolvedValue(
@@ -510,6 +511,7 @@ describe("refresh – changed modifiedTime", () => {
     // lastRow=2 means we've seen header + row1 already (header is row 1, mov1 is row 2)
     (deps.local.getSyncCursor as ReturnType<typeof vi.fn>).mockResolvedValue({
       modifiedTime: "2026-07-19T00:00:00Z",
+      mes: "2026-07",
       lastRow: 2,
     });
     (deps.sheets.getModifiedTime as ReturnType<typeof vi.fn>).mockResolvedValue(
@@ -531,7 +533,50 @@ describe("refresh – changed modifiedTime", () => {
       expect.objectContaining({ id: "mov2" }),
     );
     expect(deps.local.setSyncCursor).toHaveBeenCalledWith(
-      expect.objectContaining({ lastRow: 3, modifiedTime: "2026-07-20T10:00:00Z" }),
+      expect.objectContaining({ mes: "2026-07", lastRow: 3, modifiedTime: "2026-07-20T10:00:00Z" }),
+    );
+  });
+
+  it("reads new month rows from the beginning when the cursor month differs", async () => {
+    const headerMovs = ["id", "fecha_hora", "tipo", "cliente_id", "mascota_id", "inicio", "fin", "horas", "detalle", "dispositivo"];
+    const augRow1 = ["aug1", "2026-08-01T10:00:00Z", "horas_agregadas", "c1", "", "", "", "3", "", ""];
+    const augRow2 = ["aug2", "2026-08-05T10:00:00Z", "horas_agregadas", "c1", "", "", "", "2", "", ""];
+
+    const NOW_AUGUST = new Date("2026-08-10T09:00:00Z");
+    const augustTab = movimientosTab("2026-08");
+
+    const deps = makeFakeDeps({ now: () => NOW_AUGUST });
+    // Prior cursor is for July with lastRow=5 — must NOT skip August's first rows.
+    (deps.local.getSyncCursor as ReturnType<typeof vi.fn>).mockResolvedValue({
+      modifiedTime: "2026-07-31T23:59:00Z",
+      mes: "2026-07",
+      lastRow: 5,
+    });
+    (deps.sheets.getModifiedTime as ReturnType<typeof vi.fn>).mockResolvedValue(
+      "2026-08-10T09:00:00Z",
+    );
+    (deps.sheets.readTab as ReturnType<typeof vi.fn>).mockImplementation((_sid, tab) => {
+      if (tab === TABS.clientes) return Promise.resolve([]);
+      if (tab === TABS.mascotas) return Promise.resolve([]);
+      if (tab === TABS.saldosIniciales) return Promise.resolve([]);
+      if (tab === augustTab) return Promise.resolve([headerMovs, augRow1, augRow2]);
+      return Promise.resolve([]);
+    });
+
+    const sync = createSync(deps);
+    await sync.refresh();
+
+    // Both August rows persisted — none skipped despite prior July lastRow=5.
+    expect(deps.local.putMovimiento).toHaveBeenCalledTimes(2);
+    expect(deps.local.putMovimiento).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "aug1" }),
+    );
+    expect(deps.local.putMovimiento).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "aug2" }),
+    );
+    // Cursor advances to the new month with the correct lastRow.
+    expect(deps.local.setSyncCursor).toHaveBeenCalledWith(
+      expect.objectContaining({ mes: "2026-08", lastRow: 3 }),
     );
   });
 });
@@ -736,6 +781,49 @@ describe("ensurePeriodo – yearly rollover (prior year exists)", () => {
       TABS.saldosIniciales,
       expect.arrayContaining([
         saldoInicialAFila({ mes: "2026-01", clienteId: "c1", horasIniciales: 7 }),
+      ]),
+    );
+  });
+
+  it("degrades gracefully when the prior December tab read throws", async () => {
+    const headerClientes = ["id", "nombre", "telefono", "notas", "activo", "creado_en"];
+    const clienteRow = ["c1", "María", "", "", "TRUE", "2025-01-01T00:00:00Z"];
+    const headerSaldos = ["mes", "cliente_id", "horas_iniciales"];
+    // December opening = 6 hours; no December movimientos (tab read rejects).
+    const saldoRow = ["2025-12", "c1", "6"];
+
+    const decTab = movimientosTab("2025-12");
+
+    const deps = makeFakeDeps();
+    (deps.sheets.findWorkspace as ReturnType<typeof vi.fn>).mockImplementation(
+      (year: number) => Promise.resolve(year === 2026 ? null : PREV_SS_ID),
+    );
+    (deps.sheets.readTab as ReturnType<typeof vi.fn>).mockImplementation(
+      (sid: string, tab: string) => {
+        if (sid === PREV_SS_ID && tab === TABS.clientes)
+          return Promise.resolve([headerClientes, clienteRow]);
+        if (sid === PREV_SS_ID && tab === TABS.mascotas) return Promise.resolve([]);
+        if (sid === PREV_SS_ID && tab === TABS.saldosIniciales)
+          return Promise.resolve([headerSaldos, saldoRow]);
+        if (sid === PREV_SS_ID && tab === decTab)
+          return Promise.reject(new Error("HTTP 400: tab not found"));
+        return Promise.resolve([]);
+      },
+    );
+    (deps.local.getClientes as ReturnType<typeof vi.fn>).mockResolvedValue([]);
+    (deps.local.getSaldosIniciales as ReturnType<typeof vi.fn>).mockResolvedValue([]);
+    (deps.local.getMovimientos as ReturnType<typeof vi.fn>).mockResolvedValue([]);
+
+    const sync = createSync(deps);
+    // Must NOT reject even though the December tab read throws.
+    await expect(sync.ensurePeriodo()).resolves.toBeUndefined();
+
+    // Closing = December opening (6), no December movimientos applied.
+    expect(deps.sheets.appendRows).toHaveBeenCalledWith(
+      SS_ID,
+      TABS.saldosIniciales,
+      expect.arrayContaining([
+        saldoInicialAFila({ mes: "2026-01", clienteId: "c1", horasIniciales: 6 }),
       ]),
     );
   });

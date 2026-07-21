@@ -37,8 +37,8 @@ export interface SyncLocal {
   putMovimiento: (m: Movimiento) => Promise<void>;
   getMovimientos: () => Promise<Movimiento[]>;
   getMovimientosPorMes: (mes: string) => Promise<Movimiento[]>;
-  getSyncCursor: () => Promise<{ modifiedTime: string; lastRow: number } | undefined>;
-  setSyncCursor: (c: { modifiedTime: string; lastRow: number }) => Promise<void>;
+  getSyncCursor: () => Promise<{ modifiedTime: string; mes: string; lastRow: number } | undefined>;
+  setSyncCursor: (c: { modifiedTime: string; mes: string; lastRow: number }) => Promise<void>;
   getClientesConLink: () => Promise<string[]>;
   addClienteConLink: (id: string) => Promise<void>;
   getSaldosIniciales: () => Promise<SaldoInicial[]>;
@@ -218,13 +218,19 @@ export function createSync(deps: SyncDeps): Sync {
     }
 
     // Read the prior December movimientos — the tab name is deterministic, so
-    // no enumeration is needed. Missing/empty tab degrades to no movimientos.
+    // no enumeration is needed. A missing tab makes readTab throw (HTTP 400 on
+    // a real Sheets backend), so guard it and degrade to no movimientos; the
+    // rollover still carries the opening balances from priorSaldos.
     const decemberTab = movimientosTab(`${currentYear - 1}-12`);
-    const decemberRows = await deps.sheets.readTab(priorId, decemberTab);
     const decemberMovs: Movimiento[] = [];
-    for (const row of decemberRows.slice(1)) {
-      const m = filaAMovimiento(row);
-      if (m !== null) decemberMovs.push(m);
+    try {
+      const decemberRows = await deps.sheets.readTab(priorId, decemberTab);
+      for (const row of decemberRows.slice(1)) {
+        const m = filaAMovimiento(row);
+        if (m !== null) decemberMovs.push(m);
+      }
+    } catch {
+      // No December tab — leave decemberMovs empty.
     }
 
     const primerMes = `${currentYear}-01`;
@@ -321,8 +327,11 @@ export function createSync(deps: SyncDeps): Sync {
       // processed. Array index = rowNumber - 1, so the next row to read starts
       // at array index lastRow (i.e. movRows[lastRow]).
       //
-      // When no cursor exists, we start from array index 1 (skip header at 0).
-      const startArrayIdx = cursor ? cursor.lastRow : 0;
+      // When the month rolls over, the target tab is a new month's tab whose
+      // rows start at array index 0, but the stored lastRow belongs to the
+      // previous month. Reusing it would skip the new month's first rows, so we
+      // reset to 0 whenever the cursor's month differs from the current month.
+      const startArrayIdx = cursor && cursor.mes === mes ? cursor.lastRow : 0;
       const newRows = movRows.slice(startArrayIdx); // slice from next unread row
 
       for (const row of newRows) {
@@ -336,7 +345,7 @@ export function createSync(deps: SyncDeps): Sync {
       // tab (1-based), which equals movRows.length.
       const lastRow = movRows.length;
 
-      await deps.local.setSyncCursor({ modifiedTime: remoteModified, lastRow });
+      await deps.local.setSyncCursor({ modifiedTime: remoteModified, mes, lastRow });
     },
 
     // ── ensurePeriodo ───────────────────────────────────────────────────────
