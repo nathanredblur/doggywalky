@@ -49,3 +49,11 @@ export interface SnapshotCliente {
   movimientosRecientes: Movimiento[];
   actualizadoEn: ISODateTime;
 }
+
+export type Operacion =
+  | { id: string; tipo: "crear_cliente"; payload: Cliente }
+  | { id: string; tipo: "actualizar_cliente"; payload: Cliente }
+  | { id: string; tipo: "crear_mascota"; payload: Mascota }
+  | { id: string; tipo: "actualizar_mascota"; payload: Mascota }
+  | { id: string; tipo: "agregar_movimiento"; payload: Movimiento }
+  | { id: string; tipo: "actualizar_movimiento"; payload: Movimiento };
