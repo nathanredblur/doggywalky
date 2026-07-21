@@ -13,6 +13,7 @@ import {
   filaACliente,
   filaAMascota,
   filaAMovimiento,
+  filaASaldoInicial,
   saldoInicialAFila,
 } from "@/google/rowMapping";
 import { mesDe, saldoInicialVigente } from "@/domain/cierre";
@@ -41,6 +42,7 @@ export interface SyncLocal {
   getClientesConLink: () => Promise<string[]>;
   addClienteConLink: (id: string) => Promise<void>;
   getSaldosIniciales: () => Promise<SaldoInicial[]>;
+  putSaldoInicial: (s: SaldoInicial) => Promise<void>;
 }
 
 export interface SyncDeps {
@@ -244,6 +246,13 @@ export function createSync(deps: SyncDeps): Sync {
       for (const row of mascotaRows.slice(1)) {
         const mascota = filaAMascota(row);
         if (mascota !== null) await deps.local.putMascota(mascota);
+      }
+
+      // Read and upsert all Saldos_Iniciales so ensurePeriodo has opening data.
+      const saldoRows = await deps.sheets.readTab(spreadsheetId, TABS.saldosIniciales);
+      for (const row of saldoRows.slice(1)) {
+        const saldo = filaASaldoInicial(row);
+        if (saldo !== null) await deps.local.putSaldoInicial(saldo);
       }
 
       // Read current month movimientos, only rows beyond the stored lastRow cursor.

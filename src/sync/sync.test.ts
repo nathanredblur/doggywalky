@@ -86,6 +86,7 @@ function makeFakeDeps(overrides: Partial<SyncDeps> = {}): SyncDeps {
     getClientesConLink: vi.fn().mockResolvedValue([]),
     addClienteConLink: vi.fn().mockResolvedValue(undefined),
     getSaldosIniciales: vi.fn().mockResolvedValue([]),
+    putSaldoInicial: vi.fn().mockResolvedValue(undefined),
   };
 
   return {
@@ -419,6 +420,9 @@ describe("refresh – changed modifiedTime", () => {
     const movRow1 = ["mov1", "2026-07-15T10:00:00Z", "horas_agregadas", "c1", "", "", "", "2", "", ""];
     const movRow2 = ["mov2", "2026-07-16T10:00:00Z", "horas_agregadas", "c1", "", "", "", "1", "", ""];
 
+    const headerSaldos = ["mes", "cliente_id", "horas_iniciales"];
+    const saldoRow = ["2026-07", "c1", "5"];
+
     const deps = makeFakeDeps();
     // No previous cursor → starts from scratch
     (deps.local.getSyncCursor as ReturnType<typeof vi.fn>).mockResolvedValue(undefined);
@@ -430,6 +434,7 @@ describe("refresh – changed modifiedTime", () => {
     (deps.sheets.readTab as ReturnType<typeof vi.fn>).mockImplementation((_sid, tab) => {
       if (tab === TABS.clientes) return Promise.resolve([headerClientes, clienteRow]);
       if (tab === TABS.mascotas) return Promise.resolve([headerMascotas, mascotaRow]);
+      if (tab === TABS.saldosIniciales) return Promise.resolve([headerSaldos, saldoRow]);
       if (tab === currentMonthTab) return Promise.resolve([headerMovs, movRow1, movRow2]);
       return Promise.resolve([]);
     });
@@ -442,6 +447,9 @@ describe("refresh – changed modifiedTime", () => {
     );
     expect(deps.local.putMascota).toHaveBeenCalledWith(
       expect.objectContaining({ id: "m1", nombre: "Toby" }),
+    );
+    expect(deps.local.putSaldoInicial).toHaveBeenCalledWith(
+      { mes: "2026-07", clienteId: "c1", horasIniciales: 5 },
     );
     expect(deps.local.putMovimiento).toHaveBeenCalledTimes(2);
     expect(deps.local.setSyncCursor).toHaveBeenCalledWith(
