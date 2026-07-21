@@ -5,6 +5,7 @@ import { useAppState } from "@/app/AppState";
 import { Button } from "@/ui/components/Button";
 import { listItemVariants, reducedListItemVariants, listStagger } from "@/ui/motion";
 import { esPaseoActivo } from "@/domain/paseos";
+import { formatearFecha } from "@/domain/fecha";
 import type { Cliente, Mascota, Movimiento, TipoMovimiento } from "@/domain/types";
 import { MENSAJE_WHATSAPP_DEFECTO, construirEnlaceWhatsApp } from "@/domain/whatsapp";
 
@@ -269,7 +270,7 @@ function MovimientoItem(props: MovimientoItemProps) {
           {mov.horas.toFixed(1)} h
         </span>
         <span className="text-[13px] text-muted">
-          {new Date(mov.fechaHora).toLocaleDateString("es-AR")}
+          {formatearFecha(mov.fechaHora)}
         </span>
       </div>
       <p className="mt-0.5 text-[13px] text-muted">

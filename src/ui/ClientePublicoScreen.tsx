@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
+import { formatearFecha, formatearFechaLarga } from "@/domain/fecha";
 import type { MovimientoReciente, SnapshotCliente } from "@/domain/types";
 
 type State =
@@ -28,7 +29,7 @@ function MovimientosList({ movimientos }: { movimientos: MovimientoReciente[] })
               <span className="text-sm text-ink">{movimientoDescripcion(mov)}</span>
               {mov.detalle && <em className="text-[13px] not-italic text-muted">{mov.detalle}</em>}
               <small className="text-xs text-muted-soft">
-                {new Date(mov.fechaHora).toLocaleDateString("es-AR")}
+                {formatearFecha(mov.fechaHora)}
               </small>
             </div>
             <span
@@ -121,11 +122,7 @@ export function ClientePublicoScreen() {
 
   const { snapshot } = state;
   const enMora = snapshot.estado === "mora";
-  const fechaActualizado = new Date(snapshot.actualizadoEn).toLocaleDateString("es-AR", {
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-  });
+  const fechaActualizado = formatearFechaLarga(snapshot.actualizadoEn);
 
   return (
     <main className="min-h-dvh bg-surface-soft px-4 py-8">
