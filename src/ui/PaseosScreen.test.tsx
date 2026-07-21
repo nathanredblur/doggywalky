@@ -276,3 +276,48 @@ describe("PaseosScreen — empty state", () => {
     expect(screen.queryByText("Inactive")).not.toBeInTheDocument();
   });
 });
+
+describe("PaseosScreen — reload-mid-walk recovery", () => {
+  it("shows dog as en paseo after a simulated reload with an active movimiento in store", async () => {
+    // Seed a client, mascota, and an ACTIVE paseo movimiento (inicio, no fin)
+    // directly into the store — simulating the persisted state after a mid-walk reload.
+    const { store, outbox } = await makeStore();
+    await store.putCliente({
+      id: "c1",
+      nombre: "Ana",
+      activo: true,
+      creadoEn: BASE_TIME.toISOString(),
+    });
+    await store.putMascota({
+      id: "m1",
+      clienteId: "c1",
+      nombre: "Rex",
+      activa: true,
+      creadoEn: BASE_TIME.toISOString(),
+    });
+
+    // Persist an active paseo (inicio set, fin undefined) as AppState LOAD
+    // will read getMovimientos() and filter by esPaseoActivo.
+    await store.putMovimiento({
+      id: "walk-1",
+      fechaHora: BASE_TIME.toISOString(),
+      tipo: "paseo",
+      clienteId: "c1",
+      mascotaId: "m1",
+      inicio: BASE_TIME.toISOString(),
+      horas: 0,
+      dispositivo: "test",
+    });
+
+    // Mount a fresh AppStateProvider — no prior React state, only the seeded IDB.
+    renderPaseos(store, outbox);
+
+    // AppState loads from store on mount; the active walk should appear.
+    await waitFor(() =>
+      expect(screen.getByText(/en paseo ahora/i)).toBeInTheDocument(),
+    );
+    expect(screen.getAllByText("Rex").length).toBeGreaterThanOrEqual(1);
+    // Terminar button proves the walk is shown as in-progress
+    expect(screen.getByRole("button", { name: /terminar/i })).toBeInTheDocument();
+  });
+});
