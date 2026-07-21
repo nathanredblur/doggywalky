@@ -204,6 +204,7 @@ export function PaseosScreen({ now = () => new Date() }: PaseosScreenProps) {
                 <input
                   id="consumo-horas"
                   type="number"
+                  inputMode="numeric"
                   min="0"
                   step="1"
                   value={editedHoras}
@@ -221,6 +222,7 @@ export function PaseosScreen({ now = () => new Date() }: PaseosScreenProps) {
                 <input
                   id="consumo-minutos"
                   type="number"
+                  inputMode="numeric"
                   min="0"
                   max="59"
                   step="1"
