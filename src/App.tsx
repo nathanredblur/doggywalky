@@ -255,18 +255,16 @@ function LoginGate() {
   const initStarted = useRef(false);
 
   // Runs the post-sign-in flow shared by interactive and silent sign-in.
-  const enterApp = useCallback(
-    async (s: AppSingletons): Promise<void> => {
-      const folder = await s.drive.ensureFolder();
-      setFolderId(folder);
-      // ensurePeriodo creates the year spreadsheet, the current month tab,
-      // and writes Saldos_Iniciales — must complete before we enter the app.
-      await s.sync.ensurePeriodo();
-      setAuthStatus("signed-in");
-      navigate("/");
-    },
-    [navigate],
-  );
+  // Does not navigate: the router keeps the current URL, so a deep-link reload
+  // (e.g. /balance) survives silent re-auth instead of bouncing to home.
+  const enterApp = useCallback(async (s: AppSingletons): Promise<void> => {
+    const folder = await s.drive.ensureFolder();
+    setFolderId(folder);
+    // ensurePeriodo creates the year spreadsheet, the current month tab,
+    // and writes Saldos_Iniciales — must complete before we enter the app.
+    await s.sync.ensurePeriodo();
+    setAuthStatus("signed-in");
+  }, []);
 
   // Initialise IDB + auth, then attempt a silent re-auth when the persisted
   // hint says the user signed in before. Falls back to the login screen.
