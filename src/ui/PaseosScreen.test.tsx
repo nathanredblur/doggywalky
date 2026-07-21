@@ -171,8 +171,8 @@ describe("PaseosScreen — terminar paseo", () => {
     await waitFor(() =>
       expect(screen.getByRole("button", { name: /terminar/i })).toBeInTheDocument(),
     );
-    // Timer should show mm:ss format
-    expect(screen.getByText(/\d{2}:\d{2}/)).toBeInTheDocument();
+    // Timer shows human-readable elapsed; a just-started walk reads "0 min".
+    expect(screen.getByText("0 min")).toBeInTheDocument();
   });
 
   it("opens modal and confirms terminar with edited hours + minutes", async () => {
@@ -318,7 +318,7 @@ describe("PaseosScreen — terminar paseo", () => {
 });
 
 describe("PaseosScreen — timer display", () => {
-  it("shows 00:00 timer for a walk just started with frozen clock", async () => {
+  it("shows 0 min timer for a walk just started with frozen clock", async () => {
     const { store, outbox } = await makeStore();
     await store.putCliente({ id: "c1", nombre: "Ana", activo: true, creadoEn: BASE_TIME.toISOString() });
     await store.putMascota({ id: "m1", clienteId: "c1", nombre: "Rex", activa: true, creadoEn: BASE_TIME.toISOString() });
@@ -330,7 +330,7 @@ describe("PaseosScreen — timer display", () => {
     await waitFor(() => screen.getByRole("button", { name: /iniciar.*Rex/i }));
     await user.click(screen.getByRole("button", { name: /iniciar.*Rex/i }));
 
-    await waitFor(() => expect(screen.getByText("00:00")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("0 min")).toBeInTheDocument());
   });
 });
 

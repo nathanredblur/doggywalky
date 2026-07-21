@@ -3,7 +3,7 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useAppState } from "@/app/AppState";
 import { consumoPaseo } from "@/domain/saldo";
 import { esPaseoActivo } from "@/domain/paseos";
-import { decimalAHorasMinutos, horasMinutosADecimal } from "@/domain/tiempo";
+import { decimalAHorasMinutos, formatearDuracion, horasMinutosADecimal } from "@/domain/tiempo";
 import { Button } from "@/ui/components/Button";
 import { listItemVariants, reducedListItemVariants, listStagger, EASE_OUT } from "@/ui/motion";
 import type { Mascota, Movimiento } from "@/domain/types";
@@ -28,13 +28,6 @@ const CARD_CLASS =
   "bg-canvas px-4 py-3";
 const INFO_STACK_CLASS = "flex min-w-0 flex-col gap-0.5";
 const DOG_NAME_CLASS = "text-[15px] font-medium text-ink";
-
-function formatElapsed(ms: number): string {
-  const totalSecs = Math.floor(ms / 1000);
-  const mins = Math.floor(totalSecs / 60);
-  const secs = totalSecs % 60;
-  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
-}
 
 // Restringe los minutos al rango válido 0–59; NaN o negativos => 0.
 function clampMinutos(minutos: number): number {
@@ -76,7 +69,7 @@ function ActiveWalksSection({ movs, mascotas, now, reduce, onTerminar }: ActiveW
                   className="text-[22px] font-bold tabular-nums tracking-wide text-primary"
                   dateTime={new Date(elapsedMs).toISOString()}
                 >
-                  {formatElapsed(elapsedMs)}
+                  {formatearDuracion(elapsedMs)}
                 </time>
               </div>
               <Button

@@ -1,5 +1,46 @@
 import { describe, expect, it } from "vitest";
-import { decimalAHorasMinutos, horasMinutosADecimal } from "@/domain/tiempo";
+import {
+  decimalAHorasMinutos,
+  formatearDuracion,
+  horasMinutosADecimal,
+} from "@/domain/tiempo";
+
+const MS_MIN = 60_000;
+const MS_HORA = 3_600_000;
+
+describe("formatearDuracion", () => {
+  it("menos de un minuto => '0 min'", () => {
+    expect(formatearDuracion(30_000)).toBe("0 min");
+  });
+
+  it("0 ms => '0 min'", () => {
+    expect(formatearDuracion(0)).toBe("0 min");
+  });
+
+  it("solo minutos => 'X min'", () => {
+    expect(formatearDuracion(30 * MS_MIN)).toBe("30 min");
+  });
+
+  it("59 min => '59 min'", () => {
+    expect(formatearDuracion(59 * MS_MIN)).toBe("59 min");
+  });
+
+  it("hora exacta => 'Xh' sin minutos", () => {
+    expect(formatearDuracion(MS_HORA)).toBe("1h");
+  });
+
+  it("horas y minutos => 'Xh Y min'", () => {
+    expect(formatearDuracion(2 * MS_HORA + 30 * MS_MIN)).toBe("2h 30 min");
+  });
+
+  it("trunca segundos sobrantes al minuto", () => {
+    expect(formatearDuracion(2 * MS_HORA + 30 * MS_MIN + 45_000)).toBe("2h 30 min");
+  });
+
+  it("negativo => '0 min'", () => {
+    expect(formatearDuracion(-5000)).toBe("0 min");
+  });
+});
 
 describe("horasMinutosADecimal", () => {
   it("0h 30min => 0.5", () => {
