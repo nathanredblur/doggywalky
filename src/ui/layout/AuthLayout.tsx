@@ -1,5 +1,7 @@
-import { NavLink, Outlet } from "react-router-dom";
+import { NavLink, Outlet, useLocation } from "react-router-dom";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { SyncIndicator } from "@/ui/components/SyncIndicator";
+import { screenVariants, reducedScreenVariants } from "@/ui/motion";
 import type { SyncStatus } from "@/ui/components/SyncIndicator";
 
 interface AuthLayoutProps {
@@ -27,6 +29,9 @@ function navItemClass({ isActive }: { isActive: boolean }): string {
 }
 
 export function AuthLayout({ syncStatus = "sincronizado", pendingCount }: AuthLayoutProps) {
+  const location = useLocation();
+  const reduce = useReducedMotion();
+  const variants = reduce ? reducedScreenVariants : screenVariants;
   return (
     <div className="flex min-h-dvh flex-col bg-canvas text-ink">
       <header
@@ -37,7 +42,17 @@ export function AuthLayout({ syncStatus = "sincronizado", pendingCount }: AuthLa
       </header>
 
       <main className="flex-1 overflow-y-auto pb-14">
-        <Outlet />
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.div
+            key={location.pathname}
+            variants={variants}
+            initial="initial"
+            animate="enter"
+            exit="exit"
+          >
+            <Outlet />
+          </motion.div>
+        </AnimatePresence>
       </main>
 
       <nav

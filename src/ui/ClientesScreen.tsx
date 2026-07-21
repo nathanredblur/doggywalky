@@ -1,7 +1,9 @@
 import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { motion, useReducedMotion } from "motion/react";
 import { useAppState } from "@/app/AppState";
 import { Button } from "@/ui/components/Button";
+import { listItemVariants, reducedListItemVariants, listStagger } from "@/ui/motion";
 
 interface ClienteFormState {
   nombre: string;
@@ -113,6 +115,8 @@ function NuevaMascotaForm({ form, clientes, onChange, onSubmit, onCancel }: Masc
 export function ClientesScreen() {
   const { clientes, mascotas, saldoDe, estadoDe, agregarCliente, agregarMascota } = useAppState();
   const navigate = useNavigate();
+  const reduce = useReducedMotion() ?? false;
+  const listVariants = reduce ? reducedListItemVariants : listItemVariants;
 
   const [showClienteForm, setShowClienteForm] = useState(false);
   const [clienteForm, setClienteForm] = useState<ClienteFormState>({ nombre: "" });
@@ -141,7 +145,7 @@ export function ClientesScreen() {
   }
 
   return (
-    <main className="mx-auto max-w-[600px] p-4">
+    <div className="mx-auto max-w-[600px] p-4">
       <h1 className="mb-4 text-[22px] font-semibold tracking-tight text-ink">Clientes</h1>
 
       <section aria-label="Lista de clientes">
@@ -149,13 +153,19 @@ export function ClientesScreen() {
           <p className="text-sm text-muted">No hay clientes aún. Agrega el primero.</p>
         )}
         <ul className="flex flex-col gap-2">
-          {clientes.map((cliente) => {
+          {clientes.map((cliente, index) => {
             const saldo = saldoDe(cliente.id);
             const estado = estadoDe(cliente.id);
             const enMora = estado === "mora";
             const mascotasCliente = mascotas.filter((m) => m.clienteId === cliente.id);
             return (
-              <li key={cliente.id}>
+              <motion.li
+                key={cliente.id}
+                variants={listVariants}
+                initial="initial"
+                animate="enter"
+                {...(reduce ? {} : { transition: { delay: index * listStagger } })}
+              >
                 <button
                   type="button"
                   onClick={() => void navigate(`/clientes/${cliente.id}`)}
@@ -192,7 +202,7 @@ export function ClientesScreen() {
                     </span>
                   </span>
                 </button>
-              </li>
+              </motion.li>
             );
           })}
         </ul>
@@ -235,6 +245,6 @@ export function ClientesScreen() {
           />
         )}
       </section>
-    </main>
+    </div>
   );
 }

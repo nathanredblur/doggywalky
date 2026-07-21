@@ -62,7 +62,7 @@ export function AjustesScreen({ onSignOut }: AjustesScreenProps) {
   }
 
   return (
-    <main className="mx-auto max-w-[600px] p-4">
+    <div className="mx-auto max-w-[600px] p-4">
       <h1 className="mb-4 text-[22px] font-semibold tracking-tight text-ink">Ajustes</h1>
 
       <section aria-label="Configuración de paseo" className="border-t border-hairline pt-4">
@@ -123,6 +123,6 @@ export function AjustesScreen({ onSignOut }: AjustesScreenProps) {
           </Button>
         </div>
       </section>
-    </main>
+    </div>
   );
 }

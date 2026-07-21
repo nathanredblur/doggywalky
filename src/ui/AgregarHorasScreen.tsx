@@ -21,9 +21,9 @@ export function AgregarHorasScreen() {
 
   if (!cliente) {
     return (
-      <main className="mx-auto max-w-[600px] p-4">
+      <div className="mx-auto max-w-[600px] p-4">
         <p className="text-sm text-muted">Cliente no encontrado.</p>
-      </main>
+      </div>
     );
   }
 
@@ -52,7 +52,7 @@ export function AgregarHorasScreen() {
   }
 
   return (
-    <main className="mx-auto max-w-[600px] p-4">
+    <div className="mx-auto max-w-[600px] p-4">
       <button
         type="button"
         onClick={() => void navigate(`/clientes/${clienteId}`)}
@@ -106,6 +106,6 @@ export function AgregarHorasScreen() {
           </Button>
         </div>
       </form>
-    </main>
+    </div>
   );
 }

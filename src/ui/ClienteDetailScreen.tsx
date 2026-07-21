@@ -1,7 +1,9 @@
 import { type FormEvent, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
+import { motion, useReducedMotion } from "motion/react";
 import { useAppState } from "@/app/AppState";
 import { Button } from "@/ui/components/Button";
+import { listItemVariants, reducedListItemVariants, listStagger } from "@/ui/motion";
 import { esPaseoActivo } from "@/domain/paseos";
 import type { Cliente, Mascota, Movimiento, TipoMovimiento } from "@/domain/types";
 import { MENSAJE_WHATSAPP_DEFECTO, construirEnlaceWhatsApp } from "@/domain/whatsapp";
@@ -246,13 +248,21 @@ interface MovimientoItemProps {
   onGuardar: (e: FormEvent) => void;
   onCancelar: () => void;
   onBorrar: () => void;
+  reduce: boolean;
+  index: number;
 }
 
 function MovimientoItem(props: MovimientoItemProps) {
-  const { mov, editando } = props;
+  const { mov, editando, reduce, index } = props;
   const signo = mov.tipo === "horas_agregadas" ? "+" : "";
   return (
-    <li className="rounded-md border border-hairline bg-canvas px-4 py-3">
+    <motion.li
+      className="rounded-md border border-hairline bg-canvas px-4 py-3"
+      variants={reduce ? reducedListItemVariants : listItemVariants}
+      initial="initial"
+      animate="enter"
+      {...(reduce ? {} : { transition: { delay: index * listStagger } })}
+    >
       <div className="flex items-baseline justify-between gap-3">
         <span className="text-[15px] font-medium tabular-nums text-ink">
           {signo}
@@ -294,7 +304,7 @@ function MovimientoItem(props: MovimientoItemProps) {
           </button>
         </div>
       )}
-    </li>
+    </motion.li>
   );
 }
 
@@ -354,6 +364,7 @@ interface MovimientosSectionProps {
 
 function MovimientosSection(props: MovimientosSectionProps) {
   const { movimientos } = props;
+  const reduce = useReducedMotion() ?? false;
   return (
     <section aria-label="Movimientos del mes" className="mt-6 border-t border-hairline pt-4">
       <h2 className={SECTION_HEADER_CLASS}>Movimientos del mes</h2>
@@ -361,10 +372,12 @@ function MovimientosSection(props: MovimientosSectionProps) {
         <p className="mt-2 text-sm text-muted">Sin movimientos este mes.</p>
       ) : (
         <ul className="mt-2 flex flex-col gap-2">
-          {movimientos.map((mov) => (
+          {movimientos.map((mov, index) => (
             <MovimientoItem
               key={mov.id}
               mov={mov}
+              index={index}
+              reduce={reduce}
               editando={props.editandoMov === mov.id}
               editHoras={props.editHoras}
               editDetalle={props.editDetalle}
@@ -628,7 +641,7 @@ function ClienteDetailContent({ cliente, onShare }: ClienteDetailContentProps) {
     .toSorted((a, b) => b.fechaHora.localeCompare(a.fechaHora));
 
   return (
-    <main className="mx-auto max-w-[600px] p-4">
+    <div className="mx-auto max-w-[600px] p-4">
       <DetalleHeader
         nombre={cliente.nombre}
         saldo={saldoDe(clienteId)}
@@ -672,7 +685,7 @@ function ClienteDetailContent({ cliente, onShare }: ClienteDetailContentProps) {
         onCopiar={(link) => void shareCtl.copiar(link)}
         onEditar={() => void navigate(`/clientes/${clienteId}/editar`)}
       />
-    </main>
+    </div>
   );
 }
 
@@ -683,9 +696,9 @@ export function ClienteDetailScreen({ onShare }: ClienteDetailScreenProps) {
 
   if (!cliente) {
     return (
-      <main className="mx-auto max-w-[600px] p-4">
+      <div className="mx-auto max-w-[600px] p-4">
         <p className="text-sm text-muted">Cliente no encontrado.</p>
-      </main>
+      </div>
     );
   }
 

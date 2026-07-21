@@ -1,9 +1,11 @@
 import { useState, useEffect, useRef } from "react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useAppState } from "@/app/AppState";
 import { consumoPaseo } from "@/domain/saldo";
 import { esPaseoActivo } from "@/domain/paseos";
 import { decimalAHorasMinutos, horasMinutosADecimal } from "@/domain/tiempo";
 import { Button } from "@/ui/components/Button";
+import { listItemVariants, reducedListItemVariants, listStagger, EASE_OUT } from "@/ui/motion";
 import type { Mascota, Movimiento } from "@/domain/types";
 
 // PaseosScreen derives active walks from `movimientosMes` (which is
@@ -44,21 +46,30 @@ interface ActiveWalksProps {
   movs: Movimiento[];
   mascotas: Mascota[];
   now: () => Date;
+  reduce: boolean;
   onTerminar: (movId: string, inicio: string, nombre: string) => void;
 }
 
-function ActiveWalksSection({ movs, mascotas, now, onTerminar }: ActiveWalksProps) {
+function ActiveWalksSection({ movs, mascotas, now, reduce, onTerminar }: ActiveWalksProps) {
+  const variants = reduce ? reducedListItemVariants : listItemVariants;
   return (
     <section className="mb-6" aria-label="Paseos activos">
       <h2 className="mb-3 text-base font-semibold tracking-tight text-ink">En paseo ahora</h2>
       <ul className="flex flex-col gap-2" role="list">
-        {movs.map((mov) => {
+        {movs.map((mov, index) => {
           const mascota = mascotas.find((m) => m.id === mov.mascotaId);
           const nombre = mascota?.nombre ?? (mov.mascotaId ?? mov.id);
           const inicio = mov.inicio ?? mov.fechaHora;
           const elapsedMs = Math.max(0, now().getTime() - new Date(inicio).getTime());
           return (
-            <li key={mov.id} className={CARD_CLASS}>
+            <motion.li
+              key={mov.id}
+              className={CARD_CLASS}
+              variants={variants}
+              initial="initial"
+              animate="enter"
+              {...(reduce ? {} : { transition: { delay: index * listStagger } })}
+            >
               <div className={INFO_STACK_CLASS}>
                 <span className={DOG_NAME_CLASS}>{nombre}</span>
                 <time
@@ -75,7 +86,7 @@ function ActiveWalksSection({ movs, mascotas, now, onTerminar }: ActiveWalksProp
               >
                 Terminar
               </Button>
-            </li>
+            </motion.li>
           );
         })}
       </ul>
@@ -136,6 +147,7 @@ interface TerminarModalProps {
   modal: TerminarModal;
   horas: string;
   minutos: string;
+  reduce: boolean;
   onHoras: (v: string) => void;
   onMinutos: (v: string) => void;
   onCancel: () => void;
@@ -150,19 +162,35 @@ function TerminarModalView({
   modal,
   horas,
   minutos,
+  reduce,
   onHoras,
   onMinutos,
   onCancel,
   onConfirm,
 }: TerminarModalProps) {
+  const scrim = reduce
+    ? {}
+    : { initial: { opacity: 0 }, animate: { opacity: 1 }, exit: { opacity: 0 } };
+  const sheet = reduce
+    ? {}
+    : {
+        initial: { y: "100%" },
+        animate: { y: 0 },
+        exit: { y: "100%" },
+        transition: { duration: 0.22, ease: EASE_OUT },
+      };
   return (
-    <div
+    <motion.div
       role="dialog"
       aria-modal="true"
       aria-label={`Terminar paseo de ${modal.mascotaNombre}`}
       className="fixed inset-0 z-[100] flex items-end justify-center bg-black/50"
+      {...scrim}
     >
-      <div className="flex w-full max-w-md flex-col gap-3 rounded-t-[16px] bg-canvas px-6 pb-8 pt-6">
+      <motion.div
+        className="flex w-full max-w-md flex-col gap-3 rounded-t-[16px] bg-canvas px-6 pb-8 pt-6"
+        {...sheet}
+      >
         <h2 className="text-lg font-bold tracking-tight text-ink">
           Terminar paseo de {modal.mascotaNombre}
         </h2>
@@ -207,14 +235,15 @@ function TerminarModalView({
             Confirmar
           </Button>
         </div>
-      </div>
-    </div>
+      </motion.div>
+    </motion.div>
   );
 }
 
 export function PaseosScreen({ now = () => new Date() }: PaseosScreenProps) {
   const { clientes, mascotas, movimientosMes, iniciarPaseo, terminarPaseo, topeHoras } =
     useAppState();
+  const reduce = useReducedMotion() ?? false;
   const [, forceUpdate] = useState(0);
   const nowRef = useRef(now);
   nowRef.current = now;
@@ -277,6 +306,7 @@ export function PaseosScreen({ now = () => new Date() }: PaseosScreenProps) {
           movs={activeMovs}
           mascotas={mascotas}
           now={nowRef.current}
+          reduce={reduce}
           onTerminar={handleOpenTerminar}
         />
       )}
@@ -300,17 +330,20 @@ export function PaseosScreen({ now = () => new Date() }: PaseosScreenProps) {
         />
       )}
 
-      {modal && (
-        <TerminarModalView
-          modal={modal}
-          horas={editedHoras}
-          minutos={editedMinutos}
-          onHoras={setEditedHoras}
-          onMinutos={setEditedMinutos}
-          onCancel={() => setModal(null)}
-          onConfirm={() => void handleConfirmTerminar()}
-        />
-      )}
+      <AnimatePresence>
+        {modal && (
+          <TerminarModalView
+            modal={modal}
+            horas={editedHoras}
+            minutos={editedMinutos}
+            reduce={reduce}
+            onHoras={setEditedHoras}
+            onMinutos={setEditedMinutos}
+            onCancel={() => setModal(null)}
+            onConfirm={() => void handleConfirmTerminar()}
+          />
+        )}
+      </AnimatePresence>
     </div>
   );
 }

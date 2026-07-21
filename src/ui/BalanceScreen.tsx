@@ -27,7 +27,7 @@ export function BalanceScreen() {
   const clientesEnMora = clientes.filter((c) => estadoDe(c.id) === "mora");
 
   return (
-    <main className="mx-auto max-w-[600px] p-4">
+    <div className="mx-auto max-w-[600px] p-4">
       <h1 className="mb-4 text-[22px] font-semibold tracking-tight text-ink">Balance</h1>
 
       <section aria-label="Totales del mes">
@@ -86,6 +86,6 @@ export function BalanceScreen() {
           </ul>
         </section>
       )}
-    </main>
+    </div>
   );
 }
