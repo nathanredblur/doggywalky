@@ -32,33 +32,29 @@ Rama de trabajo: `feature/mvp`.
 
 ## ✨ Funcionalidad
 
-- [ ] **Editar/borrar movimientos manualmente** (tanto `paseo` como `horas_agregadas`).
+- [x] **Editar/borrar movimientos manualmente** (tanto `paseo` como `horas_agregadas`).
   Requiere UI + `actualizar_movimiento` (ya existe la op) y una op de borrado (nueva).
 
-- [ ] **Editar perros:** eliminar, cambiar nombre y **agregar notas** que aparezcan en la
-  ventana de Paseos. `editarMascota` ya existe en `AppState` pero sin UI.
+- [x] **Editar perros:** archivar/reactivar (checkbox Activa), cambiar nombre y **notas**
+  que aparecen en la ventana de Paseos. (commit `631434f`)
 
-- [ ] **Acceso rápido a WhatsApp** desde el listado de clientes: botón que abra WhatsApp
-  con un texto predeterminado avisando que ya pasará a recoger a los perros
-  (`https://wa.me/<telefono>?text=...`).
+- [x] **Acceso rápido a WhatsApp** desde el detalle de cliente: botón `wa.me` con texto
+  predeterminado; avisa si el número parece incompleto y sugiere +57 (Colombia); el
+  input de teléfono lleva placeholder de formato. (commit `57e2b93`)
 
-- [ ] **Editar horas al finalizar el paseo con dos campos: horas y minutos** (en lugar de
-  decimales), para que sea cómodo poner "30 minutos" en vez de "0.5".
+- [x] **Editar horas al finalizar el paseo con dos campos: horas y minutos**
+  (commit `6e194c0`).
 
-- [ ] **Vista pública del cliente: mostrar el perro** en los movimientos del mes.
+- [x] **Vista pública del cliente: mostrar el perro** en los movimientos. (commit `754e836`)
 
-### Mejoras adicionales (tras 2ª prueba en vivo — hacer al final, antes del rediseño)
+### Mejoras adicionales (tras 2ª prueba en vivo)
 
-- [ ] **G1 — Editar paseo siempre resta:** al editar un movimiento `paseo`, las horas
-  quedan siempre en negativo (descuento). Alternativa a evaluar: derivar el signo del
-  tipo en vez de guardar valores con signo.
-- [ ] **G2 — Ordenar movimientos por fecha y hora** (cronológico) en el listado.
-- [ ] **G3 — Persistir sesión:** no mostrar login al refrescar si ya se había iniciado
-  sesión (re-auth silencioso / detección de sesión válida al montar).
-- [ ] **G4 — Balance / clientes en mora:** mostrar cuántas horas en mora tiene cada
-  cliente y permitir ir a su página.
-- [ ] **G5 — Ocultar paseos en curso** (activos, sin `fin`) del listado de movimientos
-  del mes; aparecen al terminar el paseo.
+- [x] **G1 — Editar paseo siempre resta** (horas negativas en `paseo`). (commit `b5b53e4`)
+- [x] **G2 — Ordenar movimientos por fecha y hora** (desc). (commit `b5b53e4`)
+- [x] **G3 — Persistir sesión:** re-auth silencioso al montar, sin flash de login.
+  (commits `e27a279`, `5e2e474`)
+- [x] **G4 — Balance / clientes en mora:** horas en mora + link al cliente. (commit `d47477a`)
+- [x] **G5 — Ocultar paseos en curso** del listado de movimientos. (commit `b5b53e4`)
 
 ## 🎨 Diseño / UX
 
@@ -72,7 +68,7 @@ Rama de trabajo: `feature/mvp`.
 
 ## Estado del MVP a la fecha
 
-- 304 tests en verde; `build`/`lint`/`typecheck` limpios.
+- 376 tests en verde; `build`/`lint`/`typecheck` limpios.
 - Login con Google funcionando (requiere agregar la cuenta como *test user* en la
   pantalla de consentimiento OAuth — ver README §3b).
 - Deploy a Cloudflare pendiente (paso manual del mantenedor).
