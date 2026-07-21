@@ -693,6 +693,52 @@ describe("ensurePeriodo – yearly rollover (prior year exists)", () => {
       ]),
     );
   });
+
+  it("includes the prior December movimientos in the carried closing balance", async () => {
+    const headerClientes = ["id", "nombre", "telefono", "notas", "activo", "creado_en"];
+    const clienteRow = ["c1", "María", "", "", "TRUE", "2025-01-01T00:00:00Z"];
+    const headerSaldos = ["mes", "cliente_id", "horas_iniciales"];
+    // December opening for c1 = 10 hours.
+    const saldoRow = ["2025-12", "c1", "10"];
+
+    const headerMovs = ["id", "fecha_hora", "tipo", "cliente_id", "mascota_id", "inicio", "fin", "horas", "detalle", "dispositivo"];
+    // Two December paseos consuming 3 hours total → closing = 10 - 3 = 7.
+    const decRow1 = ["d1", "2025-12-05T10:00:00Z", "paseo", "c1", "", "", "", "-1", "", ""];
+    const decRow2 = ["d2", "2025-12-20T10:00:00Z", "paseo", "c1", "", "", "", "-2", "", ""];
+
+    const decTab = movimientosTab("2025-12");
+
+    const deps = makeFakeDeps();
+    (deps.sheets.findWorkspace as ReturnType<typeof vi.fn>).mockImplementation(
+      (year: number) => Promise.resolve(year === 2026 ? null : PREV_SS_ID),
+    );
+    (deps.sheets.readTab as ReturnType<typeof vi.fn>).mockImplementation(
+      (sid: string, tab: string) => {
+        if (sid === PREV_SS_ID && tab === TABS.clientes)
+          return Promise.resolve([headerClientes, clienteRow]);
+        if (sid === PREV_SS_ID && tab === TABS.mascotas) return Promise.resolve([]);
+        if (sid === PREV_SS_ID && tab === TABS.saldosIniciales)
+          return Promise.resolve([headerSaldos, saldoRow]);
+        if (sid === PREV_SS_ID && tab === decTab)
+          return Promise.resolve([headerMovs, decRow1, decRow2]);
+        return Promise.resolve([]);
+      },
+    );
+    (deps.local.getClientes as ReturnType<typeof vi.fn>).mockResolvedValue([]);
+    (deps.local.getSaldosIniciales as ReturnType<typeof vi.fn>).mockResolvedValue([]);
+    (deps.local.getMovimientos as ReturnType<typeof vi.fn>).mockResolvedValue([]);
+
+    const sync = createSync(deps);
+    await sync.ensurePeriodo();
+
+    expect(deps.sheets.appendRows).toHaveBeenCalledWith(
+      SS_ID,
+      TABS.saldosIniciales,
+      expect.arrayContaining([
+        saldoInicialAFila({ mes: "2026-01", clienteId: "c1", horasIniciales: 7 }),
+      ]),
+    );
+  });
 });
 
 describe("ensurePeriodo – yearly rollover (no prior year)", () => {

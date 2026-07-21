@@ -217,15 +217,26 @@ export function createSync(deps: SyncDeps): Sync {
       if (s !== null) priorSaldos.push(s);
     }
 
+    // Read the prior December movimientos — the tab name is deterministic, so
+    // no enumeration is needed. Missing/empty tab degrades to no movimientos.
+    const decemberTab = movimientosTab(`${currentYear - 1}-12`);
+    const decemberRows = await deps.sheets.readTab(priorId, decemberTab);
+    const decemberMovs: Movimiento[] = [];
+    for (const row of decemberRows.slice(1)) {
+      const m = filaAMovimiento(row);
+      if (m !== null) decemberMovs.push(m);
+    }
+
     const primerMes = `${currentYear}-01`;
     const carried: string[][] = [];
     for (const row of clienteData) {
       const cliente = filaACliente(row);
       if (cliente === null) continue;
-      // Evaluate at the first month of the new year so all prior-year saldo
-      // bases are included; no prior movimientos are re-read (base already
-      // reflects each month's opening), so degrade to the latest known base.
-      const saldo = saldoInicialVigente(cliente.id, priorSaldos, [], primerMes);
+      // Evaluate at the first month of the new year: saldoInicialVigente picks
+      // the latest prior-year opening base and applies the December movimientos
+      // (the only prior-year months in [base, primerMes) not already folded
+      // into an opening) to produce the real year-end closing balance.
+      const saldo = saldoInicialVigente(cliente.id, priorSaldos, decemberMovs, primerMes);
       carried.push(
         saldoInicialAFila({ mes: primerMes, clienteId: cliente.id, horasIniciales: saldo }),
       );
