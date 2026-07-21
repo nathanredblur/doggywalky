@@ -3,6 +3,7 @@ import { AuthLayout } from "@/ui/layout/AuthLayout";
 import { PaseosScreen } from "@/ui/PaseosScreen";
 import { ClientesScreen } from "@/ui/ClientesScreen";
 import { ClienteDetailScreen } from "@/ui/ClienteDetailScreen";
+import { AgregarHorasScreen } from "@/ui/AgregarHorasScreen";
 import { BalanceScreen } from "@/ui/BalanceScreen";
 import { AjustesScreen } from "@/ui/AjustesScreen";
 import { ClientePublicoScreen } from "@/ui/ClientePublicoScreen";
@@ -29,6 +30,7 @@ export default function App() {
           <Route index element={<PaseosScreen />} />
           <Route path="/clientes" element={<ClientesScreen />} />
           <Route path="/clientes/:id" element={<ClienteDetailScreen />} />
+          <Route path="/clientes/:id/agregar-horas" element={<AgregarHorasScreen />} />
           <Route path="/balance" element={<BalanceScreen />} />
           <Route path="/ajustes" element={<AjustesScreen />} />
         </Route>
