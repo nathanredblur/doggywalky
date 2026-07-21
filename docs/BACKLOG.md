@@ -58,17 +58,19 @@ Rama de trabajo: `feature/mvp`.
 
 ## 🎨 Diseño / UX
 
-- [ ] **Migrar el diseño a Tailwind** y usar una skill de diseño (p. ej. `frontend-design`
-  / `ui-polish`) para mejorar la UI.
+- [x] **Migrar el diseño a Tailwind v4** aplicando el sistema tipo Airbnb de `DESIGN.md`
+  (tokens de color/tipografía/espaciado/radios) a todas las pantallas + shell.
+  (commits `6d8a1c3`, `07e28bf`, `e091a9d`)
 
-- [ ] **Animaciones y microinteracciones** con algún framework (p. ej. Motion/Framer
-  Motion).
+- [x] **Animaciones y microinteracciones** con Motion (framer-motion): transiciones de
+  ruta, entrada de listas, modal de terminar paseo, feedback de botones; respeta
+  `prefers-reduced-motion`. (commit `524f76b`)
 
 ---
 
 ## Estado del MVP a la fecha
 
-- 376 tests en verde; `build`/`lint`/`typecheck` limpios.
+- 379 tests en verde; `build`/`lint`/`typecheck` limpios.
 - Login con Google funcionando (requiere agregar la cuenta como *test user* en la
   pantalla de consentimiento OAuth — ver README §3b).
 - Deploy a Cloudflare pendiente (paso manual del mantenedor).
