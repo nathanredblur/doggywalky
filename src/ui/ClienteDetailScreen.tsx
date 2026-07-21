@@ -363,7 +363,6 @@ export function ClienteDetailScreen({ onShare }: ClienteDetailScreenProps) {
               href={enlaceWhatsApp.url}
               target="_blank"
               rel="noopener noreferrer"
-              role="button"
               style={{
                 display: "block",
                 textAlign: "center",

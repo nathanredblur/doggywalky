@@ -496,7 +496,7 @@ describe("ClienteDetailScreen — WhatsApp", () => {
 
     renderDetail(store, outbox, "c1");
 
-    const link = await screen.findByRole("button", { name: /whatsapp/i });
+    const link = await screen.findByRole("link", { name: /whatsapp/i });
     expect(link).toHaveAttribute(
       "href",
       expect.stringContaining("https://wa.me/573001234567?text="),
@@ -519,7 +519,7 @@ describe("ClienteDetailScreen — WhatsApp", () => {
 
     renderDetail(store, outbox, "c1");
 
-    await screen.findByRole("button", { name: /whatsapp/i });
+    await screen.findByRole("link", { name: /whatsapp/i });
     expect(screen.getByText(/código de país \+57/i)).toBeInTheDocument();
   });
 
@@ -537,7 +537,7 @@ describe("ClienteDetailScreen — WhatsApp", () => {
     await screen.findByText("Ana García");
     expect(screen.getByText(/sin teléfono/i)).toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: /whatsapp/i }),
+      screen.queryByRole("link", { name: /whatsapp/i }),
     ).not.toBeInTheDocument();
   });
 });
