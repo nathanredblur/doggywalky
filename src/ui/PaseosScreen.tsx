@@ -143,6 +143,7 @@ interface TerminarModalProps {
   reduce: boolean;
   onHoras: (v: string) => void;
   onMinutos: (v: string) => void;
+  onQuickSet: (horas: number, minutos: number) => void;
   onCancel: () => void;
   onConfirm: () => void;
 }
@@ -158,6 +159,7 @@ function TerminarModalView({
   reduce,
   onHoras,
   onMinutos,
+  onQuickSet,
   onCancel,
   onConfirm,
 }: TerminarModalProps) {
@@ -220,6 +222,25 @@ function TerminarModalView({
             />
           </div>
         </div>
+        <div className="flex items-center gap-2">
+          <span className="text-sm text-muted">Rápido:</span>
+          <button
+            type="button"
+            onClick={() => onQuickSet(0, 30)}
+            className="rounded-full border border-hairline px-4 py-1.5 text-sm font-medium
+              text-ink transition-colors hover:bg-surface-soft"
+          >
+            30 min
+          </button>
+          <button
+            type="button"
+            onClick={() => onQuickSet(1, 0)}
+            className="rounded-full border border-hairline px-4 py-1.5 text-sm font-medium
+              text-ink transition-colors hover:bg-surface-soft"
+          >
+            1 h
+          </button>
+        </div>
         <div className="mt-2 flex gap-3">
           <Button type="button" variant="secondary" className="flex-1" onClick={onCancel}>
             Cancelar
@@ -234,8 +255,7 @@ function TerminarModalView({
 }
 
 export function PaseosScreen({ now = () => new Date() }: PaseosScreenProps) {
-  const { clientes, mascotas, movimientosMes, iniciarPaseo, terminarPaseo, topeHoras } =
-    useAppState();
+  const { clientes, mascotas, movimientosMes, iniciarPaseo, terminarPaseo } = useAppState();
   const reduce = useReducedMotion() ?? false;
   const [, forceUpdate] = useState(0);
   const nowRef = useRef(now);
@@ -267,11 +287,18 @@ export function PaseosScreen({ now = () => new Date() }: PaseosScreenProps) {
 
   function handleOpenTerminar(movId: string, inicio: string, mascotaNombre: string) {
     const nowDate = nowRef.current();
-    const suggestedHoras = consumoPaseo(inicio, nowDate.toISOString(), topeHoras);
-    const { horas, minutos } = decimalAHorasMinutos(suggestedHoras);
+    // Suggest the real elapsed time (uncapped) so the walker sees what was
+    // actually consumed and can adjust down with the quick buttons if needed.
+    const realHoras = consumoPaseo(inicio, nowDate.toISOString(), Number.POSITIVE_INFINITY);
+    const { horas, minutos } = decimalAHorasMinutos(realHoras);
     setEditedHoras(String(horas));
     setEditedMinutos(String(minutos));
     setModal({ movId, inicio, mascotaNombre });
+  }
+
+  function handleQuickSet(horas: number, minutos: number) {
+    setEditedHoras(String(horas));
+    setEditedMinutos(String(minutos));
   }
 
   async function handleConfirmTerminar() {
@@ -329,6 +356,7 @@ export function PaseosScreen({ now = () => new Date() }: PaseosScreenProps) {
             modal={modal}
             horas={editedHoras}
             minutos={editedMinutos}
+            onQuickSet={handleQuickSet}
             reduce={reduce}
             onHoras={setEditedHoras}
             onMinutos={setEditedMinutos}

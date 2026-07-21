@@ -408,7 +408,7 @@ describe("PaseosScreen — reload-mid-walk recovery", () => {
 });
 
 describe("PaseosScreen — tope de paseo", () => {
-  it("caps the suggested hours at topeHoras when opening Terminar modal", async () => {
+  it("prefills the real elapsed time uncapped when opening Terminar modal", async () => {
     const { store, outbox } = await makeStore();
     await store.putCliente({
       id: "c1",
@@ -427,12 +427,13 @@ describe("PaseosScreen — tope de paseo", () => {
     let currentTime = BASE_TIME.getTime();
     const now = () => new Date(currentTime);
     const user = userEvent.setup();
+    // Even with a low tope, the suggestion is the real elapsed time.
     renderPaseos(store, outbox, now, 0.5);
 
     await waitFor(() => screen.getByRole("button", { name: /iniciar.*Rex/i }));
     await user.click(screen.getByRole("button", { name: /iniciar.*Rex/i }));
 
-    // Advance 40 minutes — raw consumption would be 40/60 ≈ 0.67h, but tope is 0.5h
+    // Advance 40 minutes — real consumption 40/60h, no longer capped to tope.
     currentTime += 40 * 60 * 1000;
 
     await waitFor(() => screen.getByRole("button", { name: /terminar/i }));
@@ -440,9 +441,45 @@ describe("PaseosScreen — tope de paseo", () => {
 
     await waitFor(() => expect(screen.getByRole("dialog")).toBeInTheDocument());
 
-    // Capped at 0.5h => pre-fills Horas 0 / Minutos 30
+    // Real elapsed 40 min => Horas 0 / Minutos 40 (uncapped).
+    expect(screen.getByLabelText("Horas")).toHaveValue(0);
+    expect(screen.getByLabelText("Minutos")).toHaveValue(40);
+  });
+
+  it("quick buttons set 30 min and 1 h", async () => {
+    const { store, outbox } = await makeStore();
+    await store.putCliente({
+      id: "c1",
+      nombre: "Ana",
+      activo: true,
+      creadoEn: BASE_TIME.toISOString(),
+    });
+    await store.putMascota({
+      id: "m1",
+      clienteId: "c1",
+      nombre: "Rex",
+      activa: true,
+      creadoEn: BASE_TIME.toISOString(),
+    });
+
+    const user = userEvent.setup();
+    renderPaseos(store, outbox);
+
+    await waitFor(() => screen.getByRole("button", { name: /iniciar.*Rex/i }));
+    await user.click(screen.getByRole("button", { name: /iniciar.*Rex/i }));
+
+    await waitFor(() => screen.getByRole("button", { name: /terminar/i }));
+    await user.click(screen.getByRole("button", { name: /terminar/i }));
+
+    await waitFor(() => expect(screen.getByRole("dialog")).toBeInTheDocument());
+
+    await user.click(screen.getByRole("button", { name: "30 min" }));
     expect(screen.getByLabelText("Horas")).toHaveValue(0);
     expect(screen.getByLabelText("Minutos")).toHaveValue(30);
+
+    await user.click(screen.getByRole("button", { name: "1 h" }));
+    expect(screen.getByLabelText("Horas")).toHaveValue(1);
+    expect(screen.getByLabelText("Minutos")).toHaveValue(0);
   });
 
   it("splits suggested consumo into whole hours + minutes on prefill", async () => {
