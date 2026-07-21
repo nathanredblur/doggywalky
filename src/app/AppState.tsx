@@ -3,13 +3,20 @@ import React, {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useReducer,
 } from "react";
-import type { Cliente, EstadoCuenta, Mascota, Movimiento, Operacion } from "@/domain/types";
-import { saldoCliente, estadoCuenta } from "@/domain/saldo";
+import type {
+  Cliente,
+  EstadoCuenta,
+  Mascota,
+  Movimiento,
+  Operacion,
+  SaldoInicial,
+} from "@/domain/types";
+import { saldoCliente, estadoCuenta, consumoPaseo } from "@/domain/saldo";
 import { tienePaseoActivo } from "@/domain/paseos";
-import { consumoPaseo } from "@/domain/saldo";
-import { mesDe } from "@/domain/cierre";
+import { mesDe, saldoInicialVigente } from "@/domain/cierre";
 import type { LocalStore } from "@/store/localStore";
 import type { Outbox } from "@/store/outbox";
 import type { Sync } from "@/sync/sync";
@@ -21,7 +28,11 @@ const DEFAULT_TOPE_HORAS = 1;
 interface AppStateData {
   clientes: Cliente[];
   mascotas: Mascota[];
-  movimientosMes: Movimiento[];
+  saldosIniciales: SaldoInicial[];
+  // All movimientos across months. `movimientosMes` is derived from this in the
+  // context value. Keeping a single source avoids dual-state sync bugs and lets
+  // saldoInicialVigente carry an opening forward through intermediate months.
+  todosMovimientos: Movimiento[];
 }
 
 // ── Action types ──────────────────────────────────────────────────────────
@@ -59,12 +70,12 @@ function reducer(state: AppStateData, action: Action): AppStateData {
     case "ADD_MOVIMIENTO":
       return {
         ...state,
-        movimientosMes: [...state.movimientosMes, action.movimiento],
+        todosMovimientos: [...state.todosMovimientos, action.movimiento],
       };
     case "UPDATE_MOVIMIENTO":
       return {
         ...state,
-        movimientosMes: state.movimientosMes.map((m) =>
+        todosMovimientos: state.todosMovimientos.map((m) =>
           m.id === action.movimiento.id ? action.movimiento : m,
         ),
       };
@@ -74,11 +85,13 @@ function reducer(state: AppStateData, action: Action): AppStateData {
 const INITIAL_STATE: AppStateData = {
   clientes: [],
   mascotas: [],
-  movimientosMes: [],
+  saldosIniciales: [],
+  todosMovimientos: [],
 };
 
 // ── Context value type ────────────────────────────────────────────────────
-export interface AppStateContextValue extends AppStateData {
+export interface AppStateContextValue extends Omit<AppStateData, "todosMovimientos"> {
+  movimientosMes: Movimiento[];
   saldoDe(clienteId: string): number;
   estadoDe(clienteId: string): EstadoCuenta;
   agregarCliente(datos: Omit<Cliente, "id" | "creadoEn">): Promise<void>;
@@ -116,35 +129,31 @@ export function AppStateProvider({
 }: AppStateProviderProps) {
   const [state, dispatch] = useReducer(reducer, INITIAL_STATE);
 
+  // Reload full local state (clientes, mascotas, all movimientos, and saldos
+  // iniciales) into the reducer. Shared by mount + visibility/focus.
+  const reloadState = useCallback(async (): Promise<void> => {
+    const [clientes, mascotas, todosMovimientos, saldosIniciales] = await Promise.all([
+      store.getClientes(),
+      store.getMascotas(),
+      store.getMovimientos(),
+      store.getSaldosIniciales(),
+    ]);
+    dispatch({
+      type: "LOAD",
+      data: { clientes, mascotas, todosMovimientos, saldosIniciales },
+    });
+  }, [store]);
+
   // ── Load initial data and run refresh ───────────────────────────────────
   useEffect(() => {
     let cancelled = false;
 
     async function loadAndRefresh() {
-      // Load local data first for instant UI
-      const mesActual = mesDe(now().toISOString());
-      const [clientes, mascotas, movimientosMes] = await Promise.all([
-        store.getClientes(),
-        store.getMascotas(),
-        store.getMovimientosPorMes(mesActual),
-      ]);
-      if (!cancelled) {
-        dispatch({ type: "LOAD", data: { clientes, mascotas, movimientosMes } });
-      }
-      // Then refresh from remote
+      // Load local data first for instant UI.
+      if (!cancelled) await reloadState();
+      // Then refresh from remote and reload to pick up any remote changes.
       await sync.refresh();
-      // Reload state after refresh to pick up any remote changes
-      if (!cancelled) {
-        const mesPost = mesDe(now().toISOString());
-        const [cls, mas, movs] = await Promise.all([
-          store.getClientes(),
-          store.getMascotas(),
-          store.getMovimientosPorMes(mesPost),
-        ]);
-        if (!cancelled) {
-          dispatch({ type: "LOAD", data: { clientes: cls, mascotas: mas, movimientosMes: movs } });
-        }
-      }
+      if (!cancelled) await reloadState();
     }
 
     void loadAndRefresh();
@@ -161,31 +170,13 @@ export function AppStateProvider({
     async function handleVisibility() {
       if (document.visibilityState === "visible") {
         await sync.refresh();
-        const mes = mesDe(now().toISOString());
-        const [cls, mas, movs] = await Promise.all([
-          store.getClientes(),
-          store.getMascotas(),
-          store.getMovimientosPorMes(mes),
-        ]);
-        dispatch({
-          type: "LOAD",
-          data: { clientes: cls, mascotas: mas, movimientosMes: movs },
-        });
+        await reloadState();
       }
     }
 
     async function handleFocus() {
       await sync.refresh();
-      const mes = mesDe(now().toISOString());
-      const [cls, mas, movs] = await Promise.all([
-        store.getClientes(),
-        store.getMascotas(),
-        store.getMovimientosPorMes(mes),
-      ]);
-      dispatch({
-        type: "LOAD",
-        data: { clientes: cls, mascotas: mas, movimientosMes: movs },
-      });
+      await reloadState();
     }
 
     document.addEventListener("visibilitychange", handleVisibility);
@@ -199,12 +190,33 @@ export function AppStateProvider({
   }, []);
 
   // ── Derived values ────────────────────────────────────────────────────────
+  const mesActual = mesDe(now().toISOString());
+  const movimientosMes = useMemo(
+    () => state.todosMovimientos.filter((m) => mesDe(m.fechaHora) === mesActual),
+    [state.todosMovimientos, mesActual],
+  );
+
   const saldoDe = useCallback(
     (clienteId: string): number => {
-      const movs = state.movimientosMes.filter((m) => m.clienteId === clienteId);
-      return saldoCliente(0, movs);
+      const movsMesCliente = movimientosMes.filter((m) => m.clienteId === clienteId);
+      // Opening balance for the current month: use the exact Saldos_Iniciales
+      // row if present; otherwise carry the latest prior opening forward via
+      // saldoInicialVigente over all movimientos (handles skipped months).
+      const filaMes = state.saldosIniciales.find(
+        (s) => s.mes === mesActual && s.clienteId === clienteId,
+      );
+      const apertura =
+        filaMes !== undefined
+          ? filaMes.horasIniciales
+          : saldoInicialVigente(
+              clienteId,
+              state.saldosIniciales,
+              state.todosMovimientos,
+              mesActual,
+            );
+      return saldoCliente(apertura, movsMesCliente);
     },
-    [state.movimientosMes],
+    [movimientosMes, state.saldosIniciales, state.todosMovimientos, mesActual],
   );
 
   const estadoDe = useCallback(
@@ -287,10 +299,8 @@ export function AppStateProvider({
 
   const iniciarPaseo = useCallback(
     async (mascotaId: string): Promise<void> => {
-      // Read current state from reducer — use a ref-like approach by reading
-      // state directly (the callback captures the latest state via the closure
-      // because useCallback has state.movimientosMes in its deps via the check below)
-      if (tienePaseoActivo(state.movimientosMes, mascotaId)) {
+      // Reject when this mascota already has an active (unfinished) paseo.
+      if (tienePaseoActivo(state.todosMovimientos, mascotaId)) {
         throw new Error(`La mascota ${mascotaId} ya tiene un paseo activo.`);
       }
 
@@ -322,12 +332,12 @@ export function AppStateProvider({
       await outbox.enqueue(op);
       dispatch({ type: "ADD_MOVIMIENTO", movimiento });
     },
-    [store, outbox, newId, now, dispositivo, state.movimientosMes, state.mascotas],
+    [store, outbox, newId, now, dispositivo, state.todosMovimientos, state.mascotas],
   );
 
   const terminarPaseo = useCallback(
     async (movId: string, consumidoEditable?: number): Promise<void> => {
-      const movimiento = state.movimientosMes.find((m) => m.id === movId);
+      const movimiento = state.todosMovimientos.find((m) => m.id === movId);
       if (!movimiento) {
         throw new Error(`Movimiento ${movId} no encontrado.`);
       }
@@ -354,11 +364,14 @@ export function AppStateProvider({
       await outbox.enqueue(op);
       dispatch({ type: "UPDATE_MOVIMIENTO", movimiento: updated });
     },
-    [store, outbox, newId, now, topeHoras, state.movimientosMes],
+    [store, outbox, newId, now, topeHoras, state.todosMovimientos],
   );
 
   const value: AppStateContextValue = {
-    ...state,
+    clientes: state.clientes,
+    mascotas: state.mascotas,
+    saldosIniciales: state.saldosIniciales,
+    movimientosMes,
     saldoDe,
     estadoDe,
     agregarCliente,

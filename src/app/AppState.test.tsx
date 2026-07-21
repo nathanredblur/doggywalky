@@ -379,6 +379,88 @@ describe("saldoDe / estadoDe", () => {
     expect(captured().saldoDe(clienteId)).toBe(-2);
     expect(captured().estadoDe(clienteId)).toBe("mora");
   });
+
+  it("adds current-month Saldos_Iniciales opening balance", async () => {
+    const now = nowFixed; // 2025-06-15 → mes 2025-06
+    const deps = await makeCollab(now);
+    // Seed a cliente and an opening balance of 5 for the current month.
+    const cliente: Cliente = {
+      id: "c-open",
+      nombre: "Con Apertura",
+      activo: true,
+      creadoEn: "2025-06-01T00:00:00.000Z",
+    };
+    await deps.store.putCliente(cliente);
+    await deps.store.putSaldoInicial({
+      mes: "2025-06",
+      clienteId: "c-open",
+      horasIniciales: 5,
+    });
+    // A paseo consuming 2 hours this month.
+    const paseo: Movimiento = {
+      id: "mov-open",
+      fechaHora: "2025-06-10T09:00:00.000Z",
+      tipo: "paseo",
+      clienteId: "c-open",
+      mascotaId: "m1",
+      inicio: "2025-06-10T09:00:00.000Z",
+      fin: "2025-06-10T11:00:00.000Z",
+      horas: -2,
+    };
+    await deps.store.putMovimiento(paseo);
+
+    const { captured } = await setup(deps);
+    await waitFor(() => {
+      expect(captured().clientes.some((c) => c.id === "c-open")).toBe(true);
+    });
+    // Opening 5 + movimiento -2 = 3 (NOT -2)
+    expect(captured().saldoDe("c-open")).toBe(3);
+    expect(captured().estadoDe("c-open")).toBe("al_dia");
+  });
+
+  it("falls back to saldoInicialVigente when current month has no opening row", async () => {
+    const now = nowFixed; // 2025-06
+    const deps = await makeCollab(now);
+    const cliente: Cliente = {
+      id: "c-skip",
+      nombre: "Mes Saltado",
+      activo: true,
+      creadoEn: "2025-04-01T00:00:00.000Z",
+    };
+    await deps.store.putCliente(cliente);
+    // Opening row exists for an EARLIER month (2025-04) but NOT for 2025-06.
+    await deps.store.putSaldoInicial({
+      mes: "2025-04",
+      clienteId: "c-skip",
+      horasIniciales: 10,
+    });
+    // A movimiento in the intermediate month (2025-05): -3
+    const movMayo: Movimiento = {
+      id: "mov-mayo",
+      fechaHora: "2025-05-20T09:00:00.000Z",
+      tipo: "horas_agregadas",
+      clienteId: "c-skip",
+      horas: -3,
+    };
+    await deps.store.putMovimiento(movMayo);
+    // A movimiento in the current month (2025-06): -1
+    const movJunio: Movimiento = {
+      id: "mov-junio",
+      fechaHora: "2025-06-05T09:00:00.000Z",
+      tipo: "horas_agregadas",
+      clienteId: "c-skip",
+      horas: -1,
+    };
+    await deps.store.putMovimiento(movJunio);
+
+    const { captured } = await setup(deps);
+    await waitFor(() => {
+      expect(captured().clientes.some((c) => c.id === "c-skip")).toBe(true);
+    });
+    // saldoInicialVigente: base 10 (April) + May movimiento -3 = 7 opening for June.
+    // Then + June movimiento -1 = 6.
+    expect(captured().saldoDe("c-skip")).toBe(6);
+  });
 });
 
 describe("sync.refresh on visibility/focus", () => {
