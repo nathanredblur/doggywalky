@@ -12,7 +12,7 @@ export function AuthLayout({ syncStatus = "sincronizado", pendingCount }: AuthLa
   return (
     <div className="auth-layout">
       <header className="auth-layout__header">
-        <SyncIndicator status={syncStatus} pendingCount={pendingCount} />
+        <SyncIndicator status={syncStatus} {...(pendingCount !== undefined && { pendingCount })} />
       </header>
 
       <main className="auth-layout__main">

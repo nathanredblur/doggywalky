@@ -1,7 +1,6 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect, beforeEach } from "vitest";
-import React from "react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { LocalStore } from "@/store/localStore";
 import { Outbox } from "@/store/outbox";

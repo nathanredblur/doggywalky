@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import { type FormEvent, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { useAppState } from "@/app/AppState";
 
@@ -21,7 +21,9 @@ export function AgregarHorasScreen() {
     );
   }
 
-  async function handleSubmit(e: React.FormEvent) {
+  const clienteId = cliente.id;
+
+  async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     setError(null);
 
@@ -39,13 +41,13 @@ export function AgregarHorasScreen() {
       return;
     }
 
-    await agregarHoras(cliente.id, parsed, nota.trim() || undefined);
-    void navigate(`/clientes/${cliente.id}`);
+    await agregarHoras(clienteId, parsed, nota.trim() || undefined);
+    void navigate(`/clientes/${clienteId}`);
   }
 
   return (
     <main>
-      <button type="button" onClick={() => void navigate(`/clientes/${cliente.id}`)}>
+      <button type="button" onClick={() => void navigate(`/clientes/${clienteId}`)}>
         ← Volver
       </button>
 

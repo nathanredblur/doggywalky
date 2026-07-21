@@ -1,6 +1,5 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import React from "react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { ClientePublicoScreen } from "@/ui/ClientePublicoScreen";
 import type { SnapshotCliente } from "@/domain/types";

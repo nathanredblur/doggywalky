@@ -1,6 +1,5 @@
 import { render, screen, act, waitFor } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import React from "react";
 import { LocalStore } from "@/store/localStore";
 import { Outbox } from "@/store/outbox";
 import { AppStateProvider, useAppState } from "@/app/AppState";
@@ -493,7 +492,6 @@ describe("sync.refresh on visibility/focus", () => {
         if (typeof delay === "number" && delay > 1000) {
           appIntervals.push(delay);
         }
-        // @ts-expect-error - spread args needed
         return origSetInterval(fn, delay, ...args);
       });
     try {

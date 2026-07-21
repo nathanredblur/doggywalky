@@ -20,14 +20,15 @@ export function ClienteDetailScreen({ onShare }: ClienteDetailScreenProps) {
     );
   }
 
-  const saldo = saldoDe(cliente.id);
-  const estado = estadoDe(cliente.id);
-  const mascotasCliente = mascotas.filter((m) => m.clienteId === cliente.id);
-  const movimientos = movimientosMes.filter((m) => m.clienteId === cliente.id);
+  const clienteId = cliente.id;
+  const saldo = saldoDe(clienteId);
+  const estado = estadoDe(clienteId);
+  const mascotasCliente = mascotas.filter((m) => m.clienteId === clienteId);
+  const movimientos = movimientosMes.filter((m) => m.clienteId === clienteId);
 
   async function handleShare() {
     if (onShare) {
-      await onShare(cliente.id);
+      await onShare(clienteId);
     }
   }
 
@@ -96,7 +97,7 @@ export function ClienteDetailScreen({ onShare }: ClienteDetailScreenProps) {
         <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem", marginTop: "1rem" }}>
           <button
             type="button"
-            onClick={() => void navigate(`/clientes/${cliente.id}/agregar-horas`)}
+            onClick={() => void navigate(`/clientes/${clienteId}/agregar-horas`)}
           >
             Agregar horas
           </button>
@@ -108,7 +109,7 @@ export function ClienteDetailScreen({ onShare }: ClienteDetailScreenProps) {
           </button>
           <button
             type="button"
-            onClick={() => void navigate(`/clientes/${cliente.id}/editar`)}
+            onClick={() => void navigate(`/clientes/${clienteId}/editar`)}
           >
             Editar
           </button>

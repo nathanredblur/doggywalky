@@ -286,7 +286,7 @@ export function AppStateProvider({
         tipo: "horas_agregadas",
         clienteId,
         horas,
-        detalle: nota,
+        ...(nota !== undefined && { detalle: nota }),
         dispositivo,
       };
       await store.putMovimiento(movimiento);
