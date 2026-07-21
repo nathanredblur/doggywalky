@@ -421,12 +421,12 @@ describe("ClienteDetailScreen — editar perro", () => {
 
     await user.click(screen.getByRole("button", { name: /editar perro/i }));
 
-    const nombreInput = await screen.findByLabelText(/nombre de la mascota/i);
+    const nombreInput = await screen.findByLabelText(/nombre del perro/i);
     await user.clear(nombreInput);
     await user.type(nombreInput, "Rex II");
-    const notasInput = screen.getByLabelText(/notas de la mascota/i);
+    const notasInput = screen.getByLabelText(/notas del perro/i);
     await user.type(notasInput, "Muerde a extraños");
-    await user.click(screen.getByRole("button", { name: /guardar mascota/i }));
+    await user.click(screen.getByRole("button", { name: /guardar/i }));
 
     await waitFor(async () => {
       const stored = (await store.getMascotas()).find((m) => m.id === "d1");
@@ -439,7 +439,7 @@ describe("ClienteDetailScreen — editar perro", () => {
     expect(ops.some((o) => o.tipo === "actualizar_mascota")).toBe(true);
   });
 
-  it("archives a mascota (activa=false) via the edit form", async () => {
+  it("archives a mascota by unchecking Activa and saving", async () => {
     const { store, outbox } = await makeStore();
     await store.putCliente({ id: "c1", nombre: "Ana García", activo: true, creadoEn: BASE_TIME.toISOString() });
     await store.putMascota({ id: "d1", clienteId: "c1", nombre: "Rex", activa: true, creadoEn: BASE_TIME.toISOString() });
@@ -449,13 +449,36 @@ describe("ClienteDetailScreen — editar perro", () => {
     await waitFor(() => expect(screen.getByText("Rex")).toBeInTheDocument());
 
     await user.click(screen.getByRole("button", { name: /editar perro/i }));
-    await screen.findByLabelText(/nombre de la mascota/i);
-    await user.click(screen.getByRole("button", { name: /archivar/i }));
+    await screen.findByLabelText(/nombre del perro/i);
+    await user.click(screen.getByRole("checkbox", { name: /activa/i }));
+    await user.click(screen.getByRole("button", { name: /guardar/i }));
 
     await waitFor(async () => {
       const stored = (await store.getMascotas()).find((m) => m.id === "d1");
       expect(stored?.activa).toBe(false);
     });
     await waitFor(() => expect(screen.getByText(/\(inactiva\)/)).toBeInTheDocument());
+  });
+
+  it("reactivates an archived mascota by checking Activa and saving", async () => {
+    const { store, outbox } = await makeStore();
+    await store.putCliente({ id: "c1", nombre: "Ana García", activo: true, creadoEn: BASE_TIME.toISOString() });
+    await store.putMascota({ id: "d1", clienteId: "c1", nombre: "Rex", activa: false, creadoEn: BASE_TIME.toISOString() });
+
+    const user = userEvent.setup();
+    renderDetail(store, outbox, "c1");
+    await waitFor(() => expect(screen.getByText(/\(inactiva\)/)).toBeInTheDocument());
+
+    await user.click(screen.getByRole("button", { name: /editar perro/i }));
+    const activaCheckbox = await screen.findByRole("checkbox", { name: /activa/i });
+    expect(activaCheckbox).not.toBeChecked();
+    await user.click(activaCheckbox);
+    await user.click(screen.getByRole("button", { name: /guardar/i }));
+
+    await waitFor(async () => {
+      const stored = (await store.getMascotas()).find((m) => m.id === "d1");
+      expect(stored?.activa).toBe(true);
+    });
+    await waitFor(() => expect(screen.queryByText(/\(inactiva\)/)).not.toBeInTheDocument());
   });
 });

@@ -12,8 +12,9 @@ interface MascotaEditFormProps {
 function MascotaEditForm({ mascota, onGuardar, onCancelar }: MascotaEditFormProps) {
   const [nombre, setNombre] = useState(mascota.nombre);
   const [notas, setNotas] = useState(mascota.notas ?? "");
+  const [activa, setActiva] = useState(mascota.activa);
 
-  async function guardar(e: FormEvent, activa: boolean) {
+  async function guardar(e: FormEvent) {
     e.preventDefault();
     if (!nombre.trim()) return;
     const notasTrim = notas.trim();
@@ -27,9 +28,9 @@ function MascotaEditForm({ mascota, onGuardar, onCancelar }: MascotaEditFormProp
   }
 
   return (
-    <form onSubmit={(e) => void guardar(e, mascota.activa)} style={{ marginTop: "0.5rem" }}>
+    <form onSubmit={(e) => void guardar(e)} style={{ marginTop: "0.5rem" }}>
       <div>
-        <label htmlFor={`mascota-nombre-${mascota.id}`}>Nombre de la mascota</label>
+        <label htmlFor={`mascota-nombre-${mascota.id}`}>Nombre del perro</label>
         <input
           id={`mascota-nombre-${mascota.id}`}
           type="text"
@@ -40,18 +41,26 @@ function MascotaEditForm({ mascota, onGuardar, onCancelar }: MascotaEditFormProp
         />
       </div>
       <div>
-        <label htmlFor={`mascota-notas-${mascota.id}`}>Notas de la mascota</label>
+        <label htmlFor={`mascota-notas-${mascota.id}`}>Notas del perro</label>
         <textarea
           id={`mascota-notas-${mascota.id}`}
           value={notas}
           onChange={(e) => setNotas(e.target.value)}
         />
       </div>
+      <div>
+        <label htmlFor={`mascota-activa-${mascota.id}`}>
+          <input
+            id={`mascota-activa-${mascota.id}`}
+            type="checkbox"
+            checked={activa}
+            onChange={(e) => setActiva(e.target.checked)}
+          />{" "}
+          Activa
+        </label>
+      </div>
       <div style={{ display: "flex", gap: "0.5rem", marginTop: "0.25rem", flexWrap: "wrap" }}>
-        <button type="submit">Guardar mascota</button>
-        <button type="button" onClick={(e) => void guardar(e, false)}>
-          Archivar
-        </button>
+        <button type="submit">Guardar</button>
         <button type="button" onClick={onCancelar}>
           Cancelar
         </button>
