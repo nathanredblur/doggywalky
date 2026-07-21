@@ -28,7 +28,14 @@ function formatElapsed(ms: number): string {
 }
 
 export function PaseosScreen({ now = () => new Date() }: PaseosScreenProps) {
-  const { clientes, mascotas, movimientosMes, iniciarPaseo, terminarPaseo, topeHoras } = useAppState();
+  const {
+    clientes,
+    mascotas,
+    movimientosMes,
+    iniciarPaseo,
+    terminarPaseo,
+    topeHoras,
+  } = useAppState();
   const [tick, setTick] = useState(0);
   const nowRef = useRef(now);
   nowRef.current = now;

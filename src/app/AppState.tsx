@@ -94,11 +94,11 @@ export interface AppStateContextValue extends Omit<AppStateData, "todosMovimient
   movimientosMes: Movimiento[];
   saldoDe(clienteId: string): number;
   estadoDe(clienteId: string): EstadoCuenta;
+  topeHoras: number;
   agregarCliente(datos: Omit<Cliente, "id" | "creadoEn">): Promise<void>;
   editarCliente(cliente: Cliente): Promise<void>;
   agregarMascota(datos: Omit<Mascota, "id" | "creadoEn">): Promise<void>;
   editarMascota(mascota: Mascota): Promise<void>;
-  topeHoras: number;
   agregarHoras(clienteId: string, horas: number, nota?: string): Promise<void>;
   iniciarPaseo(mascotaId: string): Promise<void>;
   terminarPaseo(movId: string, consumidoEditable?: number): Promise<void>;
@@ -114,7 +114,7 @@ export interface AppStateProviderProps {
   now?: () => Date;
   newId?: () => string;
   dispositivo?: string;
-  topeHoras?: number;
+  topeHoras?: number | undefined;
   children: React.ReactNode;
 }
 

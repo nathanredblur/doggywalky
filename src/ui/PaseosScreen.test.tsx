@@ -49,7 +49,6 @@ function renderPaseos(
   topeHoras?: number,
 ) {
   const sync = makeFakeSync();
-  const topeProps = topeHoras !== undefined ? { topeHoras } : {};
   return render(
     <MemoryRouter>
       <AppStateProvider
@@ -59,7 +58,7 @@ function renderPaseos(
         now={now}
         newId={newId}
         dispositivo="test"
-        {...topeProps}
+        topeHoras={topeHoras}
       >
         <PaseosScreen now={now} />
       </AppStateProvider>
