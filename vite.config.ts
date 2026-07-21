@@ -46,10 +46,12 @@ export default defineConfig({
       workbox: {
         // Precache the app shell (JS/CSS/HTML assets)
         globPatterns: ["**/*.{js,css,html,ico,svg,woff2}"],
-        // Never cache or intercept Google API/auth requests
+        // Serve index.html for all app navigations (SPA fallback)
         navigateFallback: "/index.html",
+        // Prevent SW from rewriting Google OAuth navigations to /index.html
         navigateFallbackDenylist: GOOGLE_ORIGINS,
-        // Do not add any runtime caching for Google origins
+        // Explicit empty list — no runtime caching rules, so Google API fetch
+        // requests pass through to the network unmodified
         runtimeCaching: [],
       },
     }),
