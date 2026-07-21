@@ -391,6 +391,15 @@ describe("makeSheet — ensureTab (tab already exists)", () => {
     expect(method).toBe("GET");
     expect(url).toContain("?fields=sheets.properties.title");
   });
+
+  it("returns false when the tab already exists", async () => {
+    fetchMock.mockResolvedValue(
+      okJson({ sheets: [{ properties: { title: "Movimientos_2026_07" } }] }),
+    );
+
+    const created = await sheet.ensureTab("sid", "Movimientos_2026_07");
+    expect(created).toBe(false);
+  });
 });
 
 describe("makeSheet — ensureTab (tab does not exist)", () => {
@@ -421,6 +430,15 @@ describe("makeSheet — ensureTab (tab does not exist)", () => {
     expect(batchCall.body).toEqual({
       requests: [{ addSheet: { properties: { title: "Movimientos_2026_07" } } }],
     });
+  });
+
+  it("returns true when the tab was newly created", async () => {
+    fetchMock
+      .mockResolvedValueOnce(okJson({ sheets: [{ properties: { title: "Clientes" } }] }))
+      .mockResolvedValueOnce(okJson({ replies: [{}] }));
+
+    const created = await sheet.ensureTab("sid", "Movimientos_2026_07");
+    expect(created).toBe(true);
   });
 });
 

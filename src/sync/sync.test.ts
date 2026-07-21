@@ -3,7 +3,7 @@ import { createSync, type SyncDeps } from "@/sync/sync";
 import type { SheetClient } from "@/google/sheetsClient";
 import type { DriveShare } from "@/google/driveShare";
 import type { Operacion, Cliente, Mascota, Movimiento, SaldoInicial } from "@/domain/types";
-import { TABS, movimientosTab } from "@/config";
+import { TABS, HEADERS, movimientosTab } from "@/config";
 import {
   clienteAFila,
   mascotaAFila,
@@ -60,7 +60,7 @@ function makeFakeDeps(overrides: Partial<SyncDeps> = {}): SyncDeps {
     updateRow: vi.fn().mockResolvedValue(undefined),
     readTab: vi.fn().mockResolvedValue([]),
     getModifiedTime: vi.fn().mockResolvedValue("2026-07-20T09:00:00Z"),
-    ensureTab: vi.fn().mockResolvedValue(undefined),
+    ensureTab: vi.fn().mockResolvedValue(false),
   };
 
   const drive: DriveShare = {
@@ -847,5 +847,41 @@ describe("ensurePeriodo – yearly rollover (no prior year)", () => {
     expect(priorReads).toHaveLength(0);
     // Month tab still ensured.
     expect(deps.sheets.ensureTab).toHaveBeenCalledWith(SS_ID, movimientosTab("2026-07"));
+  });
+});
+
+// ── ensurePeriodo – Movimientos header on tab creation ────────────────────────
+
+describe("ensurePeriodo – writes Movimientos header when tab is newly created", () => {
+  it("appends HEADERS.movimientos to the month tab when ensureTab returns true", async () => {
+    const deps = makeFakeDeps();
+    const tab = movimientosTab("2026-07");
+    // Simulate tab being newly created.
+    (deps.sheets.ensureTab as ReturnType<typeof vi.fn>).mockResolvedValue(true);
+
+    const sync = createSync(deps);
+    await sync.ensurePeriodo();
+
+    const appendCalls = (deps.sheets.appendRows as ReturnType<typeof vi.fn>).mock.calls;
+    const headerCall = appendCalls.find(
+      ([sid, t, rows]) => sid === SS_ID && t === tab && rows[0]?.join(",") === HEADERS.movimientos.join(","),
+    );
+    expect(headerCall).toBeDefined();
+  });
+
+  it("does NOT append a Movimientos header when ensureTab returns false (tab pre-existed)", async () => {
+    const deps = makeFakeDeps();
+    const tab = movimientosTab("2026-07");
+    // Tab pre-existed — no creation.
+    (deps.sheets.ensureTab as ReturnType<typeof vi.fn>).mockResolvedValue(false);
+
+    const sync = createSync(deps);
+    await sync.ensurePeriodo();
+
+    const appendCalls = (deps.sheets.appendRows as ReturnType<typeof vi.fn>).mock.calls;
+    const headerCall = appendCalls.find(
+      ([sid, t, rows]) => sid === SS_ID && t === tab && rows[0]?.join(",") === HEADERS.movimientos.join(","),
+    );
+    expect(headerCall).toBeUndefined();
   });
 });

@@ -5,7 +5,7 @@
 import type { SheetClient } from "@/google/sheetsClient";
 import type { DriveShare } from "@/google/driveShare";
 import type { Operacion, Movimiento, SaldoInicial } from "@/domain/types";
-import { TABS, movimientosTab } from "@/config";
+import { TABS, HEADERS, movimientosTab } from "@/config";
 import {
   clienteAFila,
   mascotaAFila,
@@ -367,7 +367,10 @@ export function createSync(deps: SyncDeps): Sync {
 
       // Ensure the current month Movimientos tab exists.
       const tab = movimientosTab(mes);
-      await deps.sheets.ensureTab(spreadsheetId, tab);
+      const tabCreated = await deps.sheets.ensureTab(spreadsheetId, tab);
+      if (tabCreated) {
+        await deps.sheets.appendRows(spreadsheetId, tab, [[...HEADERS.movimientos]]);
+      }
 
       // Write Saldos_Iniciales for the current month only if none exist yet.
       const existingSaldos = await deps.local.getSaldosIniciales();

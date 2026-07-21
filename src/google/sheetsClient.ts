@@ -47,9 +47,10 @@ export interface SheetClient {
 
   /**
    * Ensure a tab (sheet) with `title` exists in the spreadsheet. If it already
-   * exists this is a no-op; otherwise creates it via batchUpdate.
+   * exists this is a no-op and returns false; otherwise creates it via
+   * batchUpdate and returns true.
    */
-  ensureTab(spreadsheetId: string, title: string): Promise<void>;
+  ensureTab(spreadsheetId: string, title: string): Promise<boolean>;
 }
 
 // ── Drive list response shape ─────────────────────────────────────────────────
@@ -159,7 +160,7 @@ export function makeSheet(auth: AuthLike): SheetClient {
         "ensureTab: get sheets",
       );
       const exists = meta.sheets.some((s) => s.properties.title === title);
-      if (exists) return;
+      if (exists) return false;
 
       // Create the sheet via batchUpdate.
       await http.post(
@@ -167,6 +168,7 @@ export function makeSheet(auth: AuthLike): SheetClient {
         { requests: [{ addSheet: { properties: { title } } }] },
         "ensureTab: addSheet",
       );
+      return true;
     },
   };
 }
