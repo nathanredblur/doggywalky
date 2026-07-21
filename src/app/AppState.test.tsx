@@ -330,11 +330,11 @@ describe("terminarPaseo", () => {
     // Switch to fin time before terminating
     useFinNext = true;
     await act(async () => {
-      await captured().terminarPaseo(movId);
+      await captured().terminarPaseo(movId, 0.5);
     });
     const m = captured().movimientosMes.find((x: Movimiento) => x.id === movId)!;
     expect(m.fin).toBeDefined();
-    // 30 minutes = 0.5 hours consumed, so horas = -0.5
+    // Caller passes the consumed hours (0.5), so horas = -0.5
     expect(m.horas).toBeCloseTo(-0.5);
 
     // active walk mirror cleared

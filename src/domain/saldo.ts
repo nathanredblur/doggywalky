@@ -10,14 +10,11 @@ import type {
 
 const MS_POR_HORA = 3_600_000;
 
-export function consumoPaseo(
-  inicio: ISODateTime,
-  fin: ISODateTime,
-  topeHoras = 1,
-): number {
+/** Horas transcurridas entre inicio y fin (0 si fin <= inicio). Sin tope. */
+export function consumoPaseo(inicio: ISODateTime, fin: ISODateTime): number {
   const ms = new Date(fin).getTime() - new Date(inicio).getTime();
   if (ms <= 0) return 0;
-  return Math.min(ms / MS_POR_HORA, topeHoras);
+  return ms / MS_POR_HORA;
 }
 
 export function saldoCliente(

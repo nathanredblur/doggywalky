@@ -306,9 +306,9 @@ export function PaseosScreen({ now = () => new Date() }: PaseosScreenProps) {
 
   function handleOpenTerminar(movId: string, inicio: string, mascotaNombre: string) {
     const nowDate = nowRef.current();
-    // Suggest the real elapsed time (uncapped) so the walker sees what was
-    // actually consumed and can adjust down with the quick buttons if needed.
-    const realHoras = consumoPaseo(inicio, nowDate.toISOString(), Number.POSITIVE_INFINITY);
+    // Suggest the real elapsed time so the walker sees what was actually
+    // consumed and can adjust down with the quick buttons if needed.
+    const realHoras = consumoPaseo(inicio, nowDate.toISOString());
     const { horas, minutos } = decimalAHorasMinutos(realHoras);
     setEditedHoras(String(horas));
     setEditedMinutos(String(minutos));

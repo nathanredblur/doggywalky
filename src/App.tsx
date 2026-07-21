@@ -7,7 +7,7 @@ import { ClienteDetailScreen } from "@/ui/ClienteDetailScreen";
 import { ClienteEditarScreen } from "@/ui/ClienteEditarScreen";
 import { AgregarHorasScreen } from "@/ui/AgregarHorasScreen";
 import { BalanceScreen } from "@/ui/BalanceScreen";
-import { AjustesScreen, TOPE_STORAGE_KEY } from "@/ui/AjustesScreen";
+import { AjustesScreen } from "@/ui/AjustesScreen";
 import { ClientePublicoScreen } from "@/ui/ClientePublicoScreen";
 import { LoginScreen } from "@/ui/LoginScreen";
 import { AppStateProvider } from "@/app/AppState";
@@ -29,17 +29,6 @@ import type { Outbox as OutboxType } from "@/store/outbox";
 // Non-sensitive hint that the user signed in before. Never stores the token —
 // only signals that a silent re-auth is worth attempting on load.
 const SIGNED_IN_KEY = "dogwalks:signed_in";
-
-// ── Read persisted tope from localStorage (minutes → hours) ──────────────────
-
-function readTopeHoras(): number {
-  const raw = localStorage.getItem(TOPE_STORAGE_KEY);
-  if (raw !== null) {
-    const minutes = parseInt(raw, 10);
-    if (!isNaN(minutes) && minutes > 0) return minutes / 60;
-  }
-  return 1; // default: 1 hour
-}
 
 // ── Singleton infrastructure (created once, lives for the app lifetime) ───────
 
@@ -147,17 +136,6 @@ function AuthenticatedShell({ singletons, folderId, onSignOut }: AuthenticatedSh
   const [lastSyncError, setLastSyncError] = useState(false);
   const { status, pendingCount } = useSyncStatus(outbox, lastSyncError);
 
-  // Read tope from localStorage on mount; refresh when another tab writes it.
-  const [topeHoras, setTopeHoras] = useState(readTopeHoras);
-
-  useEffect(() => {
-    function onStorage(e: StorageEvent) {
-      if (e.key === TOPE_STORAGE_KEY) setTopeHoras(readTopeHoras());
-    }
-    window.addEventListener("storage", onStorage);
-    return () => window.removeEventListener("storage", onStorage);
-  }, []);
-
   const handleShare = useCallback(
     async (clienteId: string): Promise<string> => {
       const nowIso = new Date().toISOString();
@@ -220,7 +198,7 @@ function AuthenticatedShell({ singletons, folderId, onSignOut }: AuthenticatedSh
   }, [sync]);
 
   return (
-    <AppStateProvider store={store} outbox={outbox} sync={sync} topeHoras={topeHoras}>
+    <AppStateProvider store={store} outbox={outbox} sync={sync}>
       <Routes>
         <Route element={<AuthLayout syncStatus={status} pendingCount={pendingCount} />}>
           <Route index element={<PaseosScreen />} />

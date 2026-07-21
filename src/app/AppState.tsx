@@ -14,15 +14,12 @@ import type {
   Operacion,
   SaldoInicial,
 } from "@/domain/types";
-import { saldoCliente, estadoCuenta, consumoPaseo } from "@/domain/saldo";
+import { saldoCliente, estadoCuenta } from "@/domain/saldo";
 import { tienePaseoActivo } from "@/domain/paseos";
 import { mesDe, saldoInicialVigente } from "@/domain/cierre";
 import type { LocalStore } from "@/store/localStore";
 import type { Outbox } from "@/store/outbox";
 import type { Sync } from "@/sync/sync";
-
-// ── Default tope for walk consumption: 60 minutes = 1 hour ────────────────
-const DEFAULT_TOPE_HORAS = 1;
 
 // ── State shape ───────────────────────────────────────────────────────────
 interface AppStateData {
@@ -94,14 +91,13 @@ export interface AppStateContextValue extends Omit<AppStateData, "todosMovimient
   movimientosMes: Movimiento[];
   saldoDe(clienteId: string): number;
   estadoDe(clienteId: string): EstadoCuenta;
-  topeHoras: number;
   agregarCliente(datos: Omit<Cliente, "id" | "creadoEn">): Promise<void>;
   editarCliente(cliente: Cliente): Promise<void>;
   agregarMascota(datos: Omit<Mascota, "id" | "creadoEn">): Promise<void>;
   editarMascota(mascota: Mascota): Promise<void>;
   agregarHoras(clienteId: string, horas: number, nota?: string): Promise<void>;
   iniciarPaseo(mascotaId: string): Promise<void>;
-  terminarPaseo(movId: string, consumidoEditable?: number): Promise<void>;
+  terminarPaseo(movId: string, consumido: number): Promise<void>;
   editarMovimiento(
     movId: string,
     cambios: { horas?: number; detalle?: string },
@@ -120,7 +116,6 @@ export interface AppStateProviderProps {
   now?: () => Date;
   newId?: () => string;
   dispositivo?: string;
-  topeHoras?: number | undefined;
   children: React.ReactNode;
 }
 
@@ -131,7 +126,6 @@ export function AppStateProvider({
   now = () => new Date(),
   newId = () => crypto.randomUUID(),
   dispositivo = "default",
-  topeHoras = DEFAULT_TOPE_HORAS,
   children,
 }: AppStateProviderProps) {
   const [state, dispatch] = useReducer(reducer, INITIAL_STATE);
@@ -343,7 +337,7 @@ export function AppStateProvider({
   );
 
   const terminarPaseo = useCallback(
-    async (movId: string, consumidoEditable?: number): Promise<void> => {
+    async (movId: string, consumido: number): Promise<void> => {
       const movimiento = state.todosMovimientos.find((m) => m.id === movId);
       if (!movimiento) {
         throw new Error(`Movimiento ${movId} no encontrado.`);
@@ -352,16 +346,10 @@ export function AppStateProvider({
         throw new Error(`Movimiento ${movId} no es un paseo activo.`);
       }
 
-      const finTime = now();
-      const horasConsumo =
-        consumidoEditable !== undefined
-          ? consumidoEditable
-          : consumoPaseo(movimiento.inicio, finTime.toISOString(), topeHoras);
-
       const updated: Movimiento = {
         ...movimiento,
-        fin: finTime.toISOString(),
-        horas: -horasConsumo,
+        fin: now().toISOString(),
+        horas: -consumido,
       };
 
       await store.putMovimiento(updated);
@@ -371,7 +359,7 @@ export function AppStateProvider({
       await outbox.enqueue(op);
       dispatch({ type: "UPDATE_MOVIMIENTO", movimiento: updated });
     },
-    [store, outbox, newId, now, topeHoras, state.todosMovimientos],
+    [store, outbox, newId, now, state.todosMovimientos],
   );
 
   const editarMovimiento = useCallback(
@@ -423,7 +411,6 @@ export function AppStateProvider({
     movimientosMes,
     saldoDe,
     estadoDe,
-    topeHoras,
     agregarCliente,
     editarCliente,
     agregarMascota,

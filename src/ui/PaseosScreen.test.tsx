@@ -47,7 +47,6 @@ function renderPaseos(
   store: LocalStore,
   outbox: Outbox,
   now: () => Date = () => BASE_TIME,
-  topeHoras?: number,
 ) {
   const sync = makeFakeSync();
   return render(
@@ -59,7 +58,6 @@ function renderPaseos(
         now={now}
         newId={newId}
         dispositivo="test"
-        topeHoras={topeHoras}
       >
         <PaseosScreen now={now} />
       </AppStateProvider>
@@ -430,7 +428,7 @@ describe("PaseosScreen — reload-mid-walk recovery", () => {
   });
 });
 
-describe("PaseosScreen — tope de paseo", () => {
+describe("PaseosScreen — tiempo al terminar", () => {
   it("prefills the real elapsed time uncapped when opening Terminar modal", async () => {
     const { store, outbox } = await makeStore();
     await store.putCliente({
@@ -450,8 +448,7 @@ describe("PaseosScreen — tope de paseo", () => {
     let currentTime = BASE_TIME.getTime();
     const now = () => new Date(currentTime);
     const user = userEvent.setup();
-    // Even with a low tope, the suggestion is the real elapsed time.
-    renderPaseos(store, outbox, now, 0.5);
+    renderPaseos(store, outbox, now);
 
     await waitFor(() => screen.getByRole("button", { name: /iniciar.*Rex/i }));
     await user.click(screen.getByRole("button", { name: /iniciar.*Rex/i }));
@@ -524,8 +521,7 @@ describe("PaseosScreen — tope de paseo", () => {
     let currentTime = BASE_TIME.getTime();
     const now = () => new Date(currentTime);
     const user = userEvent.setup();
-    // topeHoras high enough not to cap
-    renderPaseos(store, outbox, now, 5);
+    renderPaseos(store, outbox, now);
 
     await waitFor(() => screen.getByRole("button", { name: /iniciar.*Rex/i }));
     await user.click(screen.getByRole("button", { name: /iniciar.*Rex/i }));

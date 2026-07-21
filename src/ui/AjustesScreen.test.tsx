@@ -5,7 +5,7 @@ import { MemoryRouter } from "react-router-dom";
 import { LocalStore } from "@/store/localStore";
 import { Outbox } from "@/store/outbox";
 import { AppStateProvider } from "@/app/AppState";
-import { AjustesScreen, TOPE_STORAGE_KEY } from "@/ui/AjustesScreen";
+import { AjustesScreen } from "@/ui/AjustesScreen";
 import type { Sync } from "@/sync/sync";
 
 let dbCounter = 0;
@@ -71,32 +71,10 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("AjustesScreen — tope de paseo", () => {
+describe("AjustesScreen", () => {
   it("shows heading Ajustes", async () => {
     await renderAjustes();
     expect(screen.getByRole("heading", { name: /ajustes/i })).toBeInTheDocument();
-  });
-
-  it("shows default tope of 60 minutes when no value stored", async () => {
-    await renderAjustes();
-    expect(screen.getByLabelText(/tope de paseo/i)).toHaveValue("60");
-  });
-
-  it("loads persisted tope from localStorage on mount", async () => {
-    localStorage.setItem(TOPE_STORAGE_KEY, "45");
-    await renderAjustes();
-    expect(screen.getByLabelText(/tope de paseo/i)).toHaveValue("45");
-  });
-
-  it("persists tope to localStorage when changed", async () => {
-    const user = userEvent.setup();
-    await renderAjustes();
-
-    const input = screen.getByLabelText(/tope de paseo/i);
-    await user.clear(input);
-    await user.type(input, "30");
-
-    await waitFor(() => expect(localStorage.getItem(TOPE_STORAGE_KEY)).toBe("30"));
   });
 });
 

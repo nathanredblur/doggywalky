@@ -15,10 +15,10 @@ describe("consumoPaseo", () => {
     expect(consumoPaseo(inicio, fin)).toBe(1);
   });
 
-  it("90min => 1 (topado a 1h por defecto)", () => {
+  it("90min => 1.5 (sin tope)", () => {
     const inicio = "2026-07-01T10:00:00Z";
     const fin = "2026-07-01T11:30:00Z";
-    expect(consumoPaseo(inicio, fin)).toBe(1);
+    expect(consumoPaseo(inicio, fin)).toBe(1.5);
   });
 
   it("30min => 0.5", () => {
@@ -27,10 +27,10 @@ describe("consumoPaseo", () => {
     expect(consumoPaseo(inicio, fin)).toBe(0.5);
   });
 
-  it("tope configurable 1.5 con 2h => 1.5", () => {
+  it("2h => 2 (sin tope)", () => {
     const inicio = "2026-07-01T10:00:00Z";
     const fin = "2026-07-01T12:00:00Z";
-    expect(consumoPaseo(inicio, fin, 1.5)).toBe(1.5);
+    expect(consumoPaseo(inicio, fin)).toBe(2);
   });
 
   it("fin antes de inicio => 0", () => {
