@@ -128,13 +128,13 @@ describe("makeDriveShare — upsertClientSnapshot (create)", () => {
     vi.unstubAllGlobals();
   });
 
-  it("creates file and sets reader permission when file does not exist", async () => {
+  it("creates file with content via multipart upload and sets reader permission", async () => {
     // Call 1: search → not found
-    // Call 2: create file → returns { id }
+    // Call 2: multipart create (metadata + media) → returns { id }
     // Call 3: create permission
     fetchMock
       .mockResolvedValueOnce(okJson({ files: [] }))                           // search
-      .mockResolvedValueOnce(okJson({ id: "file-new-id" }))                   // create
+      .mockResolvedValueOnce(okJson({ id: "file-new-id" }))                   // multipart create
       .mockResolvedValueOnce(okJson({ id: "perm-id" }));                      // permission
 
     const result = await drive.upsertClientSnapshot("cliente-1", "folder-x", {
@@ -150,15 +150,26 @@ describe("makeDriveShare — upsertClientSnapshot (create)", () => {
     expect(decodedSearchUrl).toContain("client-cliente-1.json");
     expect(decodedSearchUrl).toContain("folder-x");
 
-    // Call 2: create file
+    // Call 2: multipart create — must hit the UPLOAD endpoint with uploadType=multipart
     const createCall = captureCall(fetchMock, 1);
     expect(createCall.method).toBe("POST");
-    expect(createCall.url).toBe("https://www.googleapis.com/drive/v3/files");
-    expect(createCall.body).toEqual({
-      name: "client-cliente-1.json",
-      mimeType: "application/json",
-      parents: ["folder-x"],
-    });
+    expect(createCall.url).toBe(
+      "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart",
+    );
+    expect(createCall.headers["Authorization"]).toBe(authHeader());
+    // Content-Type must be multipart/related with a boundary
+    expect(createCall.headers["Content-Type"]).toMatch(/^multipart\/related; boundary=.+/);
+
+    // The raw multipart body must contain BOTH the metadata part and the media
+    // part carrying the actual JSON content — this is what the create bug missed.
+    const rawBody = createCall.body as string;
+    expect(typeof rawBody).toBe("string");
+    expect(rawBody).toContain("application/json");
+    // metadata part: name + parents
+    expect(rawBody).toContain('"name":"client-cliente-1.json"');
+    expect(rawBody).toContain('"parents":["folder-x"]');
+    // media part: the actual snapshot content
+    expect(rawBody).toContain('"nombre":"Juan"');
 
     // Call 3: permission — must be POST to /files/{id}/permissions
     const permCall = captureCall(fetchMock, 2);

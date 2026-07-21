@@ -76,18 +76,31 @@ export function makeSheet(auth: AuthLike): SheetClient {
         return { spreadsheetId: list.files[0]!.id };
       }
 
-      // Create the spreadsheet via Drive (lets Drive assign a folder parent).
-      const created = await http.post<DriveFile>(
-        DRIVE_FILES,
+      // Create the spreadsheet via the Sheets API, declaring the three base
+      // tabs up front. Creating via Drive would leave only "Sheet1", so the
+      // header appends below would target non-existent tabs (HTTP 400).
+      const created = await http.post<{ spreadsheetId: string }>(
+        SHEETS_BASE,
         {
-          name,
-          mimeType: "application/vnd.google-apps.spreadsheet",
-          parents: [folderId],
+          properties: { title: name },
+          sheets: [
+            { properties: { title: TABS.clientes } },
+            { properties: { title: TABS.mascotas } },
+            { properties: { title: TABS.saldosIniciales } },
+          ],
         },
         "ensureWorkspace: create",
       );
 
-      const ssId = created.id;
+      const ssId = created.spreadsheetId;
+
+      // Sheets API cannot set a parent folder on create; move it via Drive.
+      await http.patch(
+        `${DRIVE_FILES}/${ssId}?addParents=${folderId}`,
+        "{}",
+        "application/json",
+        "ensureWorkspace: move",
+      );
 
       // Initialise base tabs with header rows.
       await this.appendRows(ssId, TABS.clientes, [[...HEADERS.clientes]]);

@@ -9,6 +9,7 @@ export interface AuthLike {
 export interface HttpClient {
   get<T>(url: string, operation?: string): Promise<T>;
   post<T>(url: string, body: unknown, operation?: string): Promise<T>;
+  postRaw<T>(url: string, body: string, contentType: string, operation?: string): Promise<T>;
   put<T>(url: string, body: unknown, operation?: string): Promise<T>;
   patch<T>(url: string, body: string, contentType: string, operation?: string): Promise<T>;
 }
@@ -53,6 +54,10 @@ export function makeHttpClient(auth: AuthLike): HttpClient {
         { "Content-Type": "application/json" },
         operation,
       );
+    },
+
+    postRaw<T>(url: string, body: string, contentType: string, operation?: string): Promise<T> {
+      return request<T>(url, "POST", body, { "Content-Type": contentType }, operation);
     },
 
     put<T>(url: string, body: unknown, operation?: string): Promise<T> {

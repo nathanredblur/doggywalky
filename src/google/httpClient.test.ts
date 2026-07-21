@@ -85,6 +85,27 @@ describe("makeHttpClient", () => {
     expect(opts.body).toBe('{"hello":"world"}');
   });
 
+  it("sends POST with raw string body and custom Content-Type (postRaw)", async () => {
+    const fetchMock = vi.mocked(fetch);
+    fetchMock.mockResolvedValue(mockResponse({ id: "uploaded" }));
+
+    const http = makeHttpClient(fakeAuth("tok-raw"));
+    await http.postRaw<{ id: string }>(
+      "https://example.com/upload?uploadType=multipart",
+      "--boundary\r\nmedia\r\n--boundary--",
+      "multipart/related; boundary=boundary",
+    );
+
+    const [url, opts] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("https://example.com/upload?uploadType=multipart");
+    expect(opts.method).toBe("POST");
+    expect((opts.headers as Record<string, string>)["Authorization"]).toBe("Bearer tok-raw");
+    expect((opts.headers as Record<string, string>)["Content-Type"]).toBe(
+      "multipart/related; boundary=boundary",
+    );
+    expect(opts.body).toBe("--boundary\r\nmedia\r\n--boundary--");
+  });
+
   it("throws with context on non-2xx response", async () => {
     const fetchMock = vi.mocked(fetch);
     fetchMock.mockResolvedValue(mockResponse({ error: { message: "Quota exceeded" } }, 429));

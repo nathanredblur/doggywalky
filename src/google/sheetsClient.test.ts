@@ -254,32 +254,46 @@ describe("makeSheet — ensureWorkspace (not found → create)", () => {
     vi.unstubAllGlobals();
   });
 
-  it("creates spreadsheet and initializes tabs with headers when not found", async () => {
+  it("creates spreadsheet via Sheets API with 3 tabs, moves it to folder, then appends headers", async () => {
     // Call 1: search → empty
-    // Call 2: create file in Drive
-    // Call 3..5: append header rows for Clientes, Mascotas, Saldos_Iniciales
+    // Call 2: create spreadsheet via Sheets API (must declare the 3 tabs)
+    // Call 3: move to folder via Drive PATCH (addParents)
+    // Call 4..6: append header rows for the 3 base tabs
     fetchMock
-      .mockResolvedValueOnce(okJson({ files: [] }))                        // search
-      .mockResolvedValueOnce(okJson({ id: "new-ss-id" }))                  // create
-      .mockResolvedValue(okJson({ updates: {} }));                          // header appends (3 tabs)
+      .mockResolvedValueOnce(okJson({ files: [] }))                          // search
+      .mockResolvedValueOnce(okJson({ spreadsheetId: "new-ss-id" }))         // sheets create
+      .mockResolvedValueOnce(okJson({ id: "new-ss-id" }))                    // drive move
+      .mockResolvedValue(okJson({ updates: {} }));                            // header appends (3)
 
     const result = await sheet.ensureWorkspace(2024, "folder-id-2");
 
     expect(result).toEqual({ spreadsheetId: "new-ss-id" });
+    expect(fetchMock).toHaveBeenCalledTimes(6);
 
-    // Second call must be the create POST
+    // Call 2: create via the SHEETS endpoint, declaring all three tabs so the
+    // subsequent appends target existing sheets (the real bug: appending to a
+    // tab that does not exist returns HTTP 400).
     const createCall = captureCall(fetchMock, 1);
     expect(createCall.method).toBe("POST");
-    expect(createCall.url).toBe("https://www.googleapis.com/drive/v3/files");
+    expect(createCall.url).toBe("https://sheets.googleapis.com/v4/spreadsheets");
     expect(createCall.body).toEqual({
-      name: spreadsheetName(2024),
-      mimeType: "application/vnd.google-apps.spreadsheet",
-      parents: ["folder-id-2"],
+      properties: { title: spreadsheetName(2024) },
+      sheets: [
+        { properties: { title: TABS.clientes } },
+        { properties: { title: TABS.mascotas } },
+        { properties: { title: TABS.saldosIniciales } },
+      ],
     });
 
-    // Calls 3, 4, 5 must be header appends for the 3 base tabs
-    expect(fetchMock).toHaveBeenCalledTimes(5);
-    const appendCalls = [2, 3, 4].map((i) => captureCall(fetchMock, i));
+    // Call 3: move the spreadsheet into the app folder via Drive PATCH.
+    const moveCall = captureCall(fetchMock, 2);
+    expect(moveCall.method).toBe("PATCH");
+    expect(moveCall.url).toBe(
+      "https://www.googleapis.com/drive/v3/files/new-ss-id?addParents=folder-id-2",
+    );
+
+    // Calls 4, 5, 6 must be header appends for the 3 base tabs (which now exist).
+    const appendCalls = [3, 4, 5].map((i) => captureCall(fetchMock, i));
     const appendUrls = appendCalls.map((c) => c.url);
 
     expect(appendUrls[0]).toContain("/values/Clientes:append");

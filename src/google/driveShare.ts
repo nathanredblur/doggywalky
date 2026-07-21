@@ -7,6 +7,7 @@ import { APP_FOLDER_NAME } from "@/config";
 
 const DRIVE_FILES = "https://www.googleapis.com/drive/v3/files";
 const DRIVE_UPLOAD = "https://www.googleapis.com/upload/drive/v3/files";
+const MULTIPART_BOUNDARY = "dogwalks_snapshot_boundary";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -49,6 +50,27 @@ interface DriveListResponse {
 
 function snapshotName(clienteId: string): string {
   return `client-${clienteId}.json`;
+}
+
+/**
+ * Build a multipart/related upload body carrying the file metadata and the
+ * JSON media content in a single request.
+ */
+function buildMultipartBody(metadata: unknown, content: string): string {
+  const delimiter = `--${MULTIPART_BOUNDARY}`;
+  const closeDelimiter = `--${MULTIPART_BOUNDARY}--`;
+  return [
+    delimiter,
+    "Content-Type: application/json; charset=UTF-8",
+    "",
+    JSON.stringify(metadata),
+    delimiter,
+    "Content-Type: application/json",
+    "",
+    content,
+    closeDelimiter,
+    "",
+  ].join("\r\n");
 }
 
 async function searchFiles(
@@ -109,14 +131,16 @@ export function makeDriveShare(auth: AuthLike): DriveShare {
         return { fileId };
       }
 
-      // Create new file.
-      const created = await http.post<DriveFile>(
-        DRIVE_FILES,
-        {
-          name: fileName,
-          mimeType: "application/json",
-          parents: [folderId],
-        },
+      // Create new file with content in a single multipart upload. Creating
+      // metadata-only would leave a 0-byte file until a second upsert.
+      const body = buildMultipartBody(
+        { name: fileName, parents: [folderId] },
+        JSON.stringify(data),
+      );
+      const created = await http.postRaw<DriveFile>(
+        `${DRIVE_UPLOAD}?uploadType=multipart`,
+        body,
+        `multipart/related; boundary=${MULTIPART_BOUNDARY}`,
         "upsertClientSnapshot: create",
       );
 
