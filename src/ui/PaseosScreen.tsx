@@ -36,18 +36,15 @@ export function PaseosScreen({ now = () => new Date() }: PaseosScreenProps) {
     terminarPaseo,
     topeHoras,
   } = useAppState();
-  const [tick, setTick] = useState(0);
+  const [, forceUpdate] = useState(0);
   const nowRef = useRef(now);
   nowRef.current = now;
 
   // Tick every second to refresh elapsed timers
   useEffect(() => {
-    const id = setInterval(() => setTick((t) => t + 1), 1000);
+    const id = setInterval(() => forceUpdate((n) => n + 1), 1000);
     return () => clearInterval(id);
   }, []);
-
-  // Suppress unused warning: tick is used as a rendering dependency.
-  void tick;
 
   const [modal, setModal] = useState<TerminarModal | null>(null);
   const [editedHoras, setEditedHoras] = useState<string>("");

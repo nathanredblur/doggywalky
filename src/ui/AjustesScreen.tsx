@@ -28,7 +28,6 @@ export function AjustesScreen({ onSignOut }: AjustesScreenProps) {
     setTopeStr(e.target.value);
   }
 
-
   return (
     <main>
       <h1>Ajustes</h1>
@@ -52,7 +51,6 @@ export function AjustesScreen({ onSignOut }: AjustesScreenProps) {
 
       <section aria-label="Sincronización">
         <h2>Sincronización</h2>
-        <p>Estado de sincronización: conectado</p>
       </section>
 
       <section aria-label="Cuenta">
