@@ -1,0 +1,327 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import {
+  makeSheet,
+  type SheetClient,
+} from "@/google/sheetsClient";
+import { spreadsheetName, TABS, HEADERS } from "@/config";
+
+// ── Helpers ───────────────────────────────────────────────────────────────────
+
+const FAKE_TOKEN = "fake-token";
+
+function fakeAuth() {
+  return { getToken: async () => FAKE_TOKEN };
+}
+
+function authHeader(): string {
+  return `Bearer ${FAKE_TOKEN}`;
+}
+
+function okJson(body: unknown, status = 200): Response {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    json: async () => body,
+    text: async () => JSON.stringify(body),
+  } as unknown as Response;
+}
+
+function captureCall(
+  fetchMock: ReturnType<typeof vi.fn>,
+  callIndex = 0,
+): { url: string; method: string; headers: Record<string, string>; body: unknown } {
+  const [url, opts] = fetchMock.mock.calls[callIndex] as [string, RequestInit];
+  const headers = opts.headers as Record<string, string>;
+  let body: unknown = null;
+  if (opts.body) {
+    try {
+      body = JSON.parse(opts.body as string);
+    } catch {
+      body = opts.body;
+    }
+  }
+  return { url, method: opts.method ?? "GET", headers, body };
+}
+
+// ── makeSheet — appendRows ────────────────────────────────────────────────────
+
+describe("makeSheet — appendRows", () => {
+  let sheet: SheetClient;
+  let fetchMock: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    sheet = makeSheet(fakeAuth());
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("posts to the correct append URL with RAW input option", async () => {
+    fetchMock.mockResolvedValue(okJson({ updates: {} }));
+
+    await sheet.appendRows("sheet-id-1", TABS.clientes, [["r1c1", "r1c2"]]);
+
+    const { url, method, headers, body } = captureCall(fetchMock);
+    expect(method).toBe("POST");
+    expect(url).toBe(
+      "https://sheets.googleapis.com/v4/spreadsheets/sheet-id-1/values/Clientes:append?valueInputOption=RAW",
+    );
+    expect(headers["Authorization"]).toBe(authHeader());
+    expect(body).toEqual({ values: [["r1c1", "r1c2"]] });
+  });
+
+  it("sends multiple rows at once", async () => {
+    fetchMock.mockResolvedValue(okJson({ updates: {} }));
+
+    await sheet.appendRows("sid", TABS.mascotas, [
+      ["a", "b"],
+      ["c", "d"],
+    ]);
+
+    const { body } = captureCall(fetchMock);
+    expect(body).toEqual({ values: [["a", "b"], ["c", "d"]] });
+  });
+});
+
+// ── makeSheet — updateRow ─────────────────────────────────────────────────────
+
+describe("makeSheet — updateRow", () => {
+  let sheet: SheetClient;
+  let fetchMock: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    sheet = makeSheet(fakeAuth());
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("puts to correct range URL with 1-based row index", async () => {
+    fetchMock.mockResolvedValue(okJson({ updatedRange: "Clientes!A3" }));
+
+    await sheet.updateRow("sid2", TABS.clientes, 3, ["v1", "v2", "v3"]);
+
+    const { url, method, headers, body } = captureCall(fetchMock);
+    expect(method).toBe("PUT");
+    expect(url).toBe(
+      "https://sheets.googleapis.com/v4/spreadsheets/sid2/values/Clientes!A3?valueInputOption=RAW",
+    );
+    expect(headers["Authorization"]).toBe(authHeader());
+    expect(body).toEqual({ values: [["v1", "v2", "v3"]] });
+  });
+
+  it("uses row index 1 for first row", async () => {
+    fetchMock.mockResolvedValue(okJson({}));
+
+    await sheet.updateRow("sid3", TABS.mascotas, 1, ["x"]);
+
+    const { url } = captureCall(fetchMock);
+    expect(url).toContain("!A1?valueInputOption=RAW");
+  });
+});
+
+// ── makeSheet — readTab ───────────────────────────────────────────────────────
+
+describe("makeSheet — readTab", () => {
+  let sheet: SheetClient;
+  let fetchMock: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    sheet = makeSheet(fakeAuth());
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("gets from the correct values URL", async () => {
+    fetchMock.mockResolvedValue(
+      okJson({ values: [["a", "b"], ["c", "d"]] }),
+    );
+
+    const rows = await sheet.readTab("sid4", TABS.clientes);
+
+    const { url, method, headers } = captureCall(fetchMock);
+    expect(method).toBe("GET");
+    expect(url).toBe(
+      "https://sheets.googleapis.com/v4/spreadsheets/sid4/values/Clientes",
+    );
+    expect(headers["Authorization"]).toBe(authHeader());
+    expect(rows).toEqual([["a", "b"], ["c", "d"]]);
+  });
+
+  it("returns empty array when values field is missing", async () => {
+    fetchMock.mockResolvedValue(okJson({ range: "Clientes!A1" }));
+
+    const rows = await sheet.readTab("sid5", TABS.clientes);
+    expect(rows).toEqual([]);
+  });
+});
+
+// ── makeSheet — getModifiedTime ───────────────────────────────────────────────
+
+describe("makeSheet — getModifiedTime", () => {
+  let sheet: SheetClient;
+  let fetchMock: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    sheet = makeSheet(fakeAuth());
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("gets the modifiedTime from Drive files endpoint", async () => {
+    fetchMock.mockResolvedValue(
+      okJson({ modifiedTime: "2024-01-15T10:30:00.000Z" }),
+    );
+
+    const t = await sheet.getModifiedTime("file-abc");
+
+    const { url, method, headers } = captureCall(fetchMock);
+    expect(method).toBe("GET");
+    expect(url).toBe(
+      "https://www.googleapis.com/drive/v3/files/file-abc?fields=modifiedTime",
+    );
+    expect(headers["Authorization"]).toBe(authHeader());
+    expect(t).toBe("2024-01-15T10:30:00.000Z");
+  });
+});
+
+// ── makeSheet — ensureWorkspace (found) ───────────────────────────────────────
+
+describe("makeSheet — ensureWorkspace (found)", () => {
+  let sheet: SheetClient;
+  let fetchMock: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    sheet = makeSheet(fakeAuth());
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("searches Drive and returns existing spreadsheet id without creating", async () => {
+    fetchMock.mockResolvedValue(
+      okJson({
+        files: [{ id: "existing-ss-id", name: spreadsheetName(2024) }],
+      }),
+    );
+
+    const result = await sheet.ensureWorkspace(2024, "folder-id-1");
+
+    expect(fetchMock).toHaveBeenCalledOnce();
+    const { url, method, headers } = captureCall(fetchMock);
+    expect(method).toBe("GET");
+    expect(url).toContain("https://www.googleapis.com/drive/v3/files");
+    const decoded = decodeURIComponent(url);
+    expect(decoded).toContain("DogWalks_2024");
+    expect(decoded).toContain("folder-id-1");
+    expect(decoded).toContain("application/vnd.google-apps.spreadsheet");
+    expect(decoded).toContain("trashed=false");
+    expect(headers["Authorization"]).toBe(authHeader());
+    expect(result).toEqual({ spreadsheetId: "existing-ss-id" });
+  });
+});
+
+// ── makeSheet — ensureWorkspace (not found → create) ─────────────────────────
+
+describe("makeSheet — ensureWorkspace (not found → create)", () => {
+  let sheet: SheetClient;
+  let fetchMock: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    sheet = makeSheet(fakeAuth());
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("creates spreadsheet and initializes tabs with headers when not found", async () => {
+    // Call 1: search → empty
+    // Call 2: create file in Drive
+    // Call 3..5: append header rows for Clientes, Mascotas, Saldos_Iniciales
+    fetchMock
+      .mockResolvedValueOnce(okJson({ files: [] }))                        // search
+      .mockResolvedValueOnce(okJson({ id: "new-ss-id" }))                  // create
+      .mockResolvedValue(okJson({ updates: {} }));                          // header appends (3 tabs)
+
+    const result = await sheet.ensureWorkspace(2024, "folder-id-2");
+
+    expect(result).toEqual({ spreadsheetId: "new-ss-id" });
+
+    // Second call must be the create POST
+    const createCall = captureCall(fetchMock, 1);
+    expect(createCall.method).toBe("POST");
+    expect(createCall.url).toBe("https://www.googleapis.com/drive/v3/files");
+    expect(createCall.body).toEqual({
+      name: spreadsheetName(2024),
+      mimeType: "application/vnd.google-apps.spreadsheet",
+      parents: ["folder-id-2"],
+    });
+
+    // Calls 3, 4, 5 must be header appends for the 3 base tabs
+    expect(fetchMock).toHaveBeenCalledTimes(5);
+    const appendCalls = [2, 3, 4].map((i) => captureCall(fetchMock, i));
+    const appendUrls = appendCalls.map((c) => c.url);
+
+    expect(appendUrls[0]).toContain("/values/Clientes:append");
+    expect(appendUrls[1]).toContain("/values/Mascotas:append");
+    expect(appendUrls[2]).toContain("/values/Saldos_Iniciales:append");
+
+    // Each append sends the correct header row
+    expect(appendCalls[0]!.body).toEqual({ values: [[...HEADERS.clientes]] });
+    expect(appendCalls[1]!.body).toEqual({ values: [[...HEADERS.mascotas]] });
+    expect(appendCalls[2]!.body).toEqual({ values: [[...HEADERS.saldosIniciales]] });
+  });
+});
+
+// ── makeSheet — error propagation ─────────────────────────────────────────────
+
+describe("makeSheet — error propagation", () => {
+  let sheet: SheetClient;
+  let fetchMock: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    sheet = makeSheet(fakeAuth());
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("throws with context when appendRows fails with 403", async () => {
+    fetchMock.mockResolvedValue(
+      okJson({ error: { message: "Insufficient permissions" } }, 403),
+    );
+
+    await expect(sheet.appendRows("sid", TABS.clientes, [["a"]])).rejects.toThrow(
+      /403/,
+    );
+  });
+
+  it("throws with context when readTab fails with 404", async () => {
+    fetchMock.mockResolvedValue(okJson({ error: { message: "Not found" } }, 404));
+
+    await expect(sheet.readTab("sid", TABS.clientes)).rejects.toThrow(/404/);
+  });
+});

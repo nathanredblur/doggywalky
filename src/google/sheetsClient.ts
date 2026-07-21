@@ -1,0 +1,124 @@
+// ── sheetsClient ──────────────────────────────────────────────────────────────
+// Browser-side REST client for Google Sheets API v4 and Drive v3.
+// All requests go through makeHttpClient which adds Bearer auth.
+
+import { makeHttpClient, type AuthLike } from "@/google/httpClient";
+import { spreadsheetName, TABS, HEADERS } from "@/config";
+
+const SHEETS_BASE = "https://sheets.googleapis.com/v4/spreadsheets";
+const DRIVE_FILES = "https://www.googleapis.com/drive/v3/files";
+
+// ── Types ─────────────────────────────────────────────────────────────────────
+
+export interface SheetClient {
+  /**
+   * Find or create a spreadsheet named `spreadsheetName(year)` inside
+   * `folderId`. If created, initialises the three base tabs with their header
+   * rows. Returns the spreadsheet id.
+   */
+  ensureWorkspace(year: number, folderId: string): Promise<{ spreadsheetId: string }>;
+
+  /**
+   * Append `rows` to `tab` in the given spreadsheet (RAW input).
+   */
+  appendRows(spreadsheetId: string, tab: string, rows: string[][]): Promise<void>;
+
+  /**
+   * Overwrite a single row. `rowIndex` is 1-based (row 1 = header row).
+   */
+  updateRow(
+    spreadsheetId: string,
+    tab: string,
+    rowIndex: number,
+    values: string[],
+  ): Promise<void>;
+
+  /** Read all values from a tab. Returns an empty array if the tab is empty. */
+  readTab(spreadsheetId: string, tab: string): Promise<string[][]>;
+
+  /** Return the RFC3339 modifiedTime string of a Drive file. */
+  getModifiedTime(fileId: string): Promise<string>;
+}
+
+// ── Drive list response shape ─────────────────────────────────────────────────
+
+interface DriveFile {
+  id: string;
+  name: string;
+}
+
+interface DriveListResponse {
+  files: DriveFile[];
+}
+
+// ── makeSheet ─────────────────────────────────────────────────────────────────
+
+export function makeSheet(auth: AuthLike): SheetClient {
+  const http = makeHttpClient(auth);
+
+  return {
+    async ensureWorkspace(year, folderId) {
+      const name = spreadsheetName(year);
+      const q = [
+        `name='${name}'`,
+        `mimeType='application/vnd.google-apps.spreadsheet'`,
+        `'${folderId}' in parents`,
+        `trashed=false`,
+      ].join(" and ");
+      const searchUrl = `${DRIVE_FILES}?q=${encodeURIComponent(q)}`;
+
+      const list = await http.get<DriveListResponse>(
+        searchUrl,
+        "ensureWorkspace: search",
+      );
+
+      if (list.files.length > 0) {
+        return { spreadsheetId: list.files[0]!.id };
+      }
+
+      // Create the spreadsheet via Drive (lets Drive assign a folder parent).
+      const created = await http.post<DriveFile>(
+        DRIVE_FILES,
+        {
+          name,
+          mimeType: "application/vnd.google-apps.spreadsheet",
+          parents: [folderId],
+        },
+        "ensureWorkspace: create",
+      );
+
+      const ssId = created.id;
+
+      // Initialise base tabs with header rows.
+      await this.appendRows(ssId, TABS.clientes, [[...HEADERS.clientes]]);
+      await this.appendRows(ssId, TABS.mascotas, [[...HEADERS.mascotas]]);
+      await this.appendRows(ssId, TABS.saldosIniciales, [[...HEADERS.saldosIniciales]]);
+
+      return { spreadsheetId: ssId };
+    },
+
+    async appendRows(spreadsheetId, tab, rows) {
+      const url = `${SHEETS_BASE}/${spreadsheetId}/values/${tab}:append?valueInputOption=RAW`;
+      await http.post(url, { values: rows }, "appendRows");
+    },
+
+    async updateRow(spreadsheetId, tab, rowIndex, values) {
+      // rowIndex is 1-based: row 1 is the header row.
+      const url =
+        `${SHEETS_BASE}/${spreadsheetId}/values/${tab}!A${rowIndex}?valueInputOption=RAW`;
+      await http.put(url, { values: [values] }, "updateRow");
+    },
+
+    async readTab(spreadsheetId, tab) {
+      const url = `${SHEETS_BASE}/${spreadsheetId}/values/${tab}`;
+      const data = await http.get<{ values?: string[][] }>(url, "readTab");
+      return data.values ?? [];
+    },
+
+    async getModifiedTime(fileId) {
+      const url = `${DRIVE_FILES}/${fileId}?fields=modifiedTime`;
+      const data = await http.get<{ modifiedTime: string }>(url, "getModifiedTime");
+      return data.modifiedTime;
+    },
+  };
+}
