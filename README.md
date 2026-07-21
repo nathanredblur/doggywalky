@@ -1,32 +1,78 @@
-# React + TypeScript + Vite
+# DogWalks Tracker
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+App para paseadores de perros: registra paseos, clientes y cobros. Sincroniza con Google Sheets para respaldo y vista compartida.
 
-Currently, two official plugins are available:
+## Comandos de desarrollo
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+| Comando | Descripción |
+|---------|-------------|
+| `pnpm dev` | Servidor de desarrollo en `http://localhost:5173` |
+| `pnpm build` | Compila TypeScript y genera `dist/` para producción |
+| `pnpm preview` | Sirve `dist/` localmente para revisar la build |
+| `pnpm test` | Ejecuta los tests (270 tests, Vitest) |
+| `pnpm typecheck` | Verifica tipos sin emitir archivos |
+| `pnpm lint` | Lint con oxlint |
+| `pnpm cloudflare:preview` | Levanta Cloudflare Workers localmente con wrangler dev |
+| `pnpm cloudflare:deploy` | Build + deploy a Cloudflare Workers (paso manual del mantenedor) |
 
-## React Compiler
+## Variables de entorno
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+Copia `.env.example` a `.env` (o crea `.env` manualmente):
 
-## Expanding the Oxlint configuration
-
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `oxlint-tsgolint` and editing `.oxlintrc.json`:
-
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+```env
+VITE_GOOGLE_CLIENT_ID=tu-client-id.apps.googleusercontent.com
 ```
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+El archivo `.env` está en `.gitignore` — nunca subas credenciales al repositorio.
+
+## Configuración de Google
+
+La app usa Google Sheets como backend y Google Identity Services para autenticación OAuth.
+
+### 1. Crear un proyecto en Google Cloud Console
+
+1. Ve a [console.cloud.google.com](https://console.cloud.google.com)
+2. Crea un proyecto nuevo (ej: "dogwalks-tracker")
+
+### 2. Habilitar las APIs necesarias
+
+En el proyecto, ve a **APIs y servicios → Biblioteca** y habilita:
+
+- **Google Sheets API**
+- **Google Drive API**
+
+### 3. Crear un OAuth 2.0 Client ID
+
+1. Ve a **APIs y servicios → Credenciales**
+2. Haz clic en **Crear credenciales → ID de cliente OAuth 2.0**
+3. Tipo de aplicación: **Aplicación web**
+4. Agrega los orígenes de JavaScript autorizados:
+   - `http://localhost:5173` (desarrollo local)
+   - `https://tu-dominio.pages.dev` (dominio de Cloudflare — agregar cuando esté disponible)
+5. Los URIs de redireccionamiento autorizados se pueden dejar vacíos (la app usa el flujo de token implícito con GIS)
+
+### 4. Configurar la variable de entorno
+
+Copia el **ID de cliente** (termina en `.apps.googleusercontent.com`) y crea `.env`:
+
+```env
+VITE_GOOGLE_CLIENT_ID=12345678-abcdefg.apps.googleusercontent.com
+```
+
+### Alcance (scope) utilizado
+
+La app solicita únicamente `https://www.googleapis.com/auth/drive.file` — acceso solo a los archivos que ella misma crea. No tiene acceso a ningún otro archivo del Drive del usuario.
+
+## Deploy a Cloudflare Workers
+
+El deploy es un paso manual que ejecuta el mantenedor:
+
+```bash
+pnpm cloudflare:deploy
+```
+
+Requiere estar autenticado con `wrangler login` previamente. La configuración del proyecto está en `wrangler.jsonc`.
+
+## Íconos (placeholder)
+
+Los íconos en `public/icon-*.png` son placeholders de color sólido. Reemplazarlos con branding real antes del lanzamiento.
