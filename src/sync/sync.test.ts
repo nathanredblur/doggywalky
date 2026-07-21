@@ -387,6 +387,46 @@ describe("pushPending – network error stops processing", () => {
     expect(deps.outbox.markSynced).not.toHaveBeenCalledWith("op-fail");
     expect(deps.outbox.markSynced).not.toHaveBeenCalledWith("op-pending");
   });
+
+  it("regenerates snapshot for an already-applied linked client even when a later op fails", async () => {
+    const cliente = makeCliente({ id: "c1" });
+    const movOk = makeMovimiento({ id: "mov-ok", clienteId: "c1" });
+
+    const ops: Operacion[] = [
+      // Applied successfully → its snapshot must be regenerated in finally.
+      { id: "op-mov", tipo: "agregar_movimiento", payload: movOk },
+      // Fails, halting the queue.
+      { id: "op-fail", tipo: "crear_cliente", payload: makeCliente({ id: "c2" }) },
+      { id: "op-pending", tipo: "crear_cliente", payload: makeCliente({ id: "c3" }) },
+    ];
+
+    const deps = makeFakeDeps();
+    (deps.outbox.pending as ReturnType<typeof vi.fn>).mockResolvedValue(ops);
+    (deps.local.getClientesConLink as ReturnType<typeof vi.fn>).mockResolvedValue(["c1"]);
+    (deps.local.getCliente as ReturnType<typeof vi.fn>).mockResolvedValue(cliente);
+    (deps.local.getMovimientosPorMes as ReturnType<typeof vi.fn>).mockResolvedValue([movOk]);
+    (deps.local.getSaldosIniciales as ReturnType<typeof vi.fn>).mockResolvedValue([]);
+
+    // First appendRows (the movimiento) succeeds; the crear_cliente fails.
+    (deps.sheets.appendRows as ReturnType<typeof vi.fn>)
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error("Network error"));
+
+    const sync = createSync(deps);
+    await expect(sync.pushPending()).rejects.toThrow("Network error");
+
+    // The applied movimiento was synced; its client's snapshot regenerated.
+    expect(deps.outbox.markSynced).toHaveBeenCalledWith("op-mov");
+    expect(deps.drive.upsertClientSnapshot).toHaveBeenCalledWith(
+      "c1",
+      FOLDER_ID,
+      expect.objectContaining({ nombre: "María López" }),
+    );
+
+    // Remaining ops stay queued.
+    expect(deps.outbox.markSynced).not.toHaveBeenCalledWith("op-fail");
+    expect(deps.outbox.markSynced).not.toHaveBeenCalledWith("op-pending");
+  });
 });
 
 // ── refresh ───────────────────────────────────────────────────────────────────

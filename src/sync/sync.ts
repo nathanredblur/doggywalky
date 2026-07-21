@@ -77,6 +77,67 @@ function findRowIndex(rows: string[][], id: string): number | null {
   return null;
 }
 
+/**
+ * Update the row with `id` in `tab`, or append it when absent. Locating a row
+ * requires reading the tab; the header occupies row 1 so data starts at row 2.
+ */
+async function upsertRow(
+  deps: SyncDeps,
+  spreadsheetId: string,
+  tab: string,
+  id: string,
+  fila: string[],
+): Promise<void> {
+  const rows = await deps.sheets.readTab(spreadsheetId, tab);
+  const rowIdx = findRowIndex(rows, id);
+  if (rowIdx !== null) {
+    await deps.sheets.updateRow(spreadsheetId, tab, rowIdx, fila);
+  } else {
+    await deps.sheets.appendRows(spreadsheetId, tab, [fila]);
+  }
+}
+
+/**
+ * Apply a single queued operation to the spreadsheet. Returns the affected
+ * clienteId for movimiento operations (so its snapshot can be regenerated), or
+ * null for entity operations.
+ */
+async function applyOp(
+  op: Operacion,
+  spreadsheetId: string,
+  deps: SyncDeps,
+): Promise<string | null> {
+  switch (op.tipo) {
+    case "crear_cliente":
+      await deps.sheets.appendRows(spreadsheetId, TABS.clientes, [clienteAFila(op.payload)]);
+      return null;
+
+    case "actualizar_cliente":
+      await upsertRow(deps, spreadsheetId, TABS.clientes, op.payload.id, clienteAFila(op.payload));
+      return null;
+
+    case "crear_mascota":
+      await deps.sheets.appendRows(spreadsheetId, TABS.mascotas, [mascotaAFila(op.payload)]);
+      return null;
+
+    case "actualizar_mascota":
+      await upsertRow(deps, spreadsheetId, TABS.mascotas, op.payload.id, mascotaAFila(op.payload));
+      return null;
+
+    case "agregar_movimiento": {
+      const tab = movimientosTab(mesDe(op.payload.fechaHora));
+      await deps.sheets.appendRows(spreadsheetId, tab, [movimientoAFila(op.payload)]);
+      return op.payload.clienteId;
+    }
+
+    case "actualizar_movimiento": {
+      const tab = movimientosTab(mesDe(op.payload.fechaHora));
+      await upsertRow(deps, spreadsheetId, tab, op.payload.id, movimientoAFila(op.payload));
+      return op.payload.clienteId;
+    }
+  }
+}
+
 // ── Snapshot regeneration ─────────────────────────────────────────────────────
 
 async function regenerateSnapshot(
@@ -90,10 +151,16 @@ async function regenerateSnapshot(
 
   const saldosIniciales = await deps.local.getSaldosIniciales();
   const mes = mesDe(nowIso);
-  const movimentos = await deps.local.getMovimientosPorMes(mes);
-  const saldo = saldoInicialVigente(clienteId, saldosIniciales, movimentos, mes);
-  const saldoFinal = saldoCliente(saldo, movimentos.filter((m) => m.clienteId === clienteId));
-  const snapshot = construirSnapshot(cliente, saldoFinal, movimentos, nowIso);
+  const movimientos = await deps.local.getMovimientosPorMes(mes);
+  // Invariant: an opening balance for `mes` always exists here — ensurePeriodo
+  // writes the current month's Saldos_Iniciales before movimientos are pushed.
+  // saldoInicialVigente therefore resolves to a real base, not a 0 fallback.
+  const saldo = saldoInicialVigente(clienteId, saldosIniciales, movimientos, mes);
+  const saldoFinal = saldoCliente(
+    saldo,
+    movimientos.filter((m) => m.clienteId === clienteId),
+  );
+  const snapshot = construirSnapshot(cliente, saldoFinal, movimientos, nowIso);
 
   await deps.drive.upsertClientSnapshot(clienteId, folderId, snapshot);
 }
@@ -177,99 +244,26 @@ export function createSync(deps: SyncDeps): Sync {
       const linkedClients = new Set(await deps.local.getClientesConLink());
       const nowIso = deps.now().toISOString();
 
-      // Track which clients had movimiento changes — regenerate snapshots after.
+      // Clients whose movimientos were applied — snapshots regenerated below.
+      // Accumulated across the loop so a mid-queue failure still flushes the
+      // snapshots of clients whose movimientos were already applied + synced.
       const affectedClients = new Set<string>();
 
-      for (const op of ops) {
-        switch (op.tipo) {
-          case "crear_cliente": {
-            await deps.sheets.appendRows(spreadsheetId, TABS.clientes, [
-              clienteAFila(op.payload),
-            ]);
-            break;
-          }
-
-          case "actualizar_cliente": {
-            const rows = await deps.sheets.readTab(spreadsheetId, TABS.clientes);
-            const rowIdx = findRowIndex(rows, op.payload.id);
-            if (rowIdx !== null) {
-              await deps.sheets.updateRow(
-                spreadsheetId,
-                TABS.clientes,
-                rowIdx,
-                clienteAFila(op.payload),
-              );
-            } else {
-              await deps.sheets.appendRows(spreadsheetId, TABS.clientes, [
-                clienteAFila(op.payload),
-              ]);
-            }
-            break;
-          }
-
-          case "crear_mascota": {
-            await deps.sheets.appendRows(spreadsheetId, TABS.mascotas, [
-              mascotaAFila(op.payload),
-            ]);
-            break;
-          }
-
-          case "actualizar_mascota": {
-            const rows = await deps.sheets.readTab(spreadsheetId, TABS.mascotas);
-            const rowIdx = findRowIndex(rows, op.payload.id);
-            if (rowIdx !== null) {
-              await deps.sheets.updateRow(
-                spreadsheetId,
-                TABS.mascotas,
-                rowIdx,
-                mascotaAFila(op.payload),
-              );
-            } else {
-              await deps.sheets.appendRows(spreadsheetId, TABS.mascotas, [
-                mascotaAFila(op.payload),
-              ]);
-            }
-            break;
-          }
-
-          case "agregar_movimiento": {
-            const tab = movimientosTab(mesDe(op.payload.fechaHora));
-            await deps.sheets.appendRows(spreadsheetId, tab, [
-              movimientoAFila(op.payload),
-            ]);
-            affectedClients.add(op.payload.clienteId);
-            break;
-          }
-
-          case "actualizar_movimiento": {
-            const tab = movimientosTab(mesDe(op.payload.fechaHora));
-            const rows = await deps.sheets.readTab(spreadsheetId, tab);
-            const rowIdx = findRowIndex(rows, op.payload.id);
-            if (rowIdx !== null) {
-              await deps.sheets.updateRow(
-                spreadsheetId,
-                tab,
-                rowIdx,
-                movimientoAFila(op.payload),
-              );
-            } else {
-              await deps.sheets.appendRows(spreadsheetId, tab, [
-                movimientoAFila(op.payload),
-              ]);
-            }
-            affectedClients.add(op.payload.clienteId);
-            break;
-          }
+      try {
+        for (const op of ops) {
+          const clienteAfectado = await applyOp(op, spreadsheetId, deps);
+          if (clienteAfectado !== null) affectedClients.add(clienteAfectado);
+          // Mark synced only after the op was applied to sheets.
+          await deps.outbox.markSynced(op.id);
         }
-
-        // Mark the operation as successfully synced before moving to the next.
-        await deps.outbox.markSynced(op.id);
-      }
-
-      // Regenerate snapshots for linked clients that had movimiento changes.
-      for (const clienteId of affectedClients) {
-        if (linkedClients.has(clienteId)) {
-          await regenerateSnapshot(clienteId, folderId, deps, nowIso);
+      } finally {
+        // Regenerate snapshots for linked clients that had movimiento changes,
+        // even if the loop aborted mid-queue — the applied+synced clients above
+        // must not be left with a stale public snapshot.
+        for (const clienteId of affectedClients) {
+          if (linkedClients.has(clienteId)) {
+            await regenerateSnapshot(clienteId, folderId, deps, nowIso);
+          }
         }
       }
     },
