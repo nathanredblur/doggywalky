@@ -14,6 +14,7 @@ function makeFakeSync(): Sync {
     async refresh() {},
     async pushPending() {},
     async ensurePeriodo() {},
+    async rebuildFromSheet() {},
   };
 }
 

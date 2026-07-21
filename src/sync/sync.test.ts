@@ -89,6 +89,8 @@ function makeFakeDeps(overrides: Partial<SyncDeps> = {}): SyncDeps {
     addClienteConLink: vi.fn().mockResolvedValue(undefined),
     getSaldosIniciales: vi.fn().mockResolvedValue([]),
     putSaldoInicial: vi.fn().mockResolvedValue(undefined),
+    clearMovimientos: vi.fn().mockResolvedValue(undefined),
+    clearSyncCursor: vi.fn().mockResolvedValue(undefined),
   };
 
   return {
@@ -582,6 +584,66 @@ describe("refresh – changed modifiedTime", () => {
     expect(deps.local.setSyncCursor).toHaveBeenCalledWith(
       expect.objectContaining({ mes: "2026-08", lastRow: 3 }),
     );
+  });
+});
+
+// ── rebuildFromSheet ────────────────────────────────────────────────────────
+
+describe("rebuildFromSheet", () => {
+  it("flushes outbox, clears movimientos and cursor, then re-reads the Sheet", async () => {
+    const op: Operacion = {
+      id: "op-pending",
+      tipo: "agregar_movimiento",
+      payload: makeMovimiento(),
+    };
+
+    const deps = makeFakeDeps();
+    (deps.outbox.pending as ReturnType<typeof vi.fn>).mockResolvedValue([op]);
+    (deps.sheets.getModifiedTime as ReturnType<typeof vi.fn>).mockResolvedValue(
+      "2026-07-20T10:00:00Z",
+    );
+
+    const sync = createSync(deps);
+    await sync.rebuildFromSheet();
+
+    // All four steps ran.
+    expect(deps.outbox.markSynced).toHaveBeenCalledWith("op-pending");
+    expect(deps.local.clearMovimientos).toHaveBeenCalledTimes(1);
+    expect(deps.local.clearSyncCursor).toHaveBeenCalledTimes(1);
+    expect(deps.sheets.readTab).toHaveBeenCalledWith(SS_ID, TABS.clientes);
+
+    // Order: pushPending's markSynced → clearMovimientos → clearSyncCursor →
+    // refresh's readTab. invocationCallOrder is a monotonically increasing
+    // counter shared across all vi.fn mocks.
+    const markSyncedOrder =
+      (deps.outbox.markSynced as ReturnType<typeof vi.fn>).mock.invocationCallOrder[0]!;
+    const clearMovOrder =
+      (deps.local.clearMovimientos as ReturnType<typeof vi.fn>).mock.invocationCallOrder[0]!;
+    const clearCursorOrder =
+      (deps.local.clearSyncCursor as ReturnType<typeof vi.fn>).mock.invocationCallOrder[0]!;
+    // readTab fires during BOTH pushPending (snapshot regen) and refresh; the
+    // refresh read is the LAST one, so it must come after both clears.
+    const readTabOrders = (deps.sheets.readTab as ReturnType<typeof vi.fn>).mock
+      .invocationCallOrder;
+    const lastReadTabOrder = readTabOrders[readTabOrders.length - 1]!;
+
+    expect(markSyncedOrder).toBeLessThan(clearMovOrder);
+    expect(clearMovOrder).toBeLessThan(clearCursorOrder);
+    expect(clearCursorOrder).toBeLessThan(lastReadTabOrder);
+  });
+
+  it("does a full refresh even if a cursor still matches (cursor cleared first)", async () => {
+    const deps = makeFakeDeps();
+    // A stale cursor whose modifiedTime matches remote would normally short-circuit
+    // refresh. Clearing it first (getSyncCursor→undefined after clear) must force a
+    // full read. Simulate the clear by having getSyncCursor return undefined.
+    (deps.local.getSyncCursor as ReturnType<typeof vi.fn>).mockResolvedValue(undefined);
+
+    const sync = createSync(deps);
+    await sync.rebuildFromSheet();
+
+    expect(deps.sheets.readTab).toHaveBeenCalledWith(SS_ID, TABS.clientes);
+    expect(deps.local.setSyncCursor).toHaveBeenCalled();
   });
 });
 

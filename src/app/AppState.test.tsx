@@ -10,15 +10,20 @@ import type { Cliente, Mascota, Movimiento } from "@/domain/types";
 function makeFakeSync(): Sync & {
   refreshCalls: number;
   pushPendingCalls: number;
+  rebuildCalls: number;
 } {
   let refreshCalls = 0;
   let pushPendingCalls = 0;
+  let rebuildCalls = 0;
   return {
     get refreshCalls() {
       return refreshCalls;
     },
     get pushPendingCalls() {
       return pushPendingCalls;
+    },
+    get rebuildCalls() {
+      return rebuildCalls;
     },
     async refresh() {
       refreshCalls++;
@@ -27,6 +32,9 @@ function makeFakeSync(): Sync & {
       pushPendingCalls++;
     },
     async ensurePeriodo() {},
+    async rebuildFromSheet() {
+      rebuildCalls++;
+    },
   };
 }
 
@@ -459,6 +467,31 @@ describe("saldoDe / estadoDe", () => {
     // saldoInicialVigente: base 10 (April) + May movimiento -3 = 7 opening for June.
     // Then + June movimiento -1 = 6.
     expect(captured().saldoDe("c-skip")).toBe(6);
+  });
+});
+
+describe("reconstruirCache", () => {
+  it("calls sync.rebuildFromSheet then reloads state from the store", async () => {
+    const { captured, deps } = await setup();
+    const fakeSync = deps.sync as ReturnType<typeof makeFakeSync>;
+    const before = fakeSync.rebuildCalls;
+
+    // Simulate the Sheet becoming authoritative: a cliente lands in the store
+    // that the reducer hasn't loaded yet. reloadState (run after rebuild) picks
+    // it up.
+    await deps.store.putCliente({
+      id: "c-fromsheet",
+      nombre: "Desde Sheet",
+      activo: true,
+      creadoEn: "2026-07-01T10:00:00Z",
+    });
+
+    await act(async () => {
+      await captured().reconstruirCache();
+    });
+
+    expect(fakeSync.rebuildCalls).toBe(before + 1);
+    expect(captured().clientes.some((c) => c.id === "c-fromsheet")).toBe(true);
   });
 });
 

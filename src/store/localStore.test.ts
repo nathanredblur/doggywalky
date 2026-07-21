@@ -236,6 +236,50 @@ describe("LocalStore – sync cursor", () => {
     const result = await store.getSyncCursor();
     expect(result).toEqual({ modifiedTime: "2026-08-01T00:00:00Z", mes: "2026-08", lastRow: 1 });
   });
+
+  it("clearSyncCursor removes the cursor so getSyncCursor returns undefined", async () => {
+    await store.setSyncCursor({ modifiedTime: "2026-07-01T00:00:00Z", mes: "2026-07", lastRow: 3 });
+    await store.clearSyncCursor();
+    const result = await store.getSyncCursor();
+    expect(result).toBeUndefined();
+  });
+
+  it("clearSyncCursor is a no-op when no cursor exists", async () => {
+    await store.clearSyncCursor();
+    expect(await store.getSyncCursor()).toBeUndefined();
+  });
+});
+
+describe("LocalStore – clearMovimientos", () => {
+  let store: LocalStore;
+
+  beforeEach(async () => {
+    store = new LocalStore(`test-${crypto.randomUUID()}`);
+    await store.open();
+  });
+
+  it("clears all stored movimientos", async () => {
+    await store.putMovimiento(mov({ tipo: "paseo", horas: 1, fechaHora: "2026-07-15T09:00:00Z" }));
+    await store.putMovimiento(mov({ tipo: "ajuste", horas: -1, fechaHora: "2026-08-05T10:00:00Z" }));
+    expect(await store.getMovimientos()).toHaveLength(2);
+
+    await store.clearMovimientos();
+
+    expect(await store.getMovimientos()).toHaveLength(0);
+  });
+
+  it("leaves clientes and mascotas untouched", async () => {
+    const c = makeCliente();
+    await store.putCliente(c);
+    await store.putMascota(makeMascota(c.id));
+    await store.putMovimiento(mov({ tipo: "paseo", horas: 1, fechaHora: "2026-07-15T09:00:00Z" }));
+
+    await store.clearMovimientos();
+
+    expect(await store.getClientes()).toHaveLength(1);
+    expect(await store.getMascotas()).toHaveLength(1);
+    expect(await store.getMovimientos()).toHaveLength(0);
+  });
 });
 
 describe("LocalStore – clientesConLink", () => {

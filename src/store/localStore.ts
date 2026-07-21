@@ -136,6 +136,10 @@ export class LocalStore {
     return stored.map(stripMes);
   }
 
+  async clearMovimientos(): Promise<void> {
+    await this.conn.clear("movimientos");
+  }
+
   // ── Saldos Iniciales ──────────────────────────────────────────────────────
 
   async putSaldoInicial(saldo: SaldoInicial): Promise<void> {
@@ -166,6 +170,10 @@ export class LocalStore {
 
   async setSyncCursor(cursor: { modifiedTime: string; mes: string; lastRow: number }): Promise<void> {
     await this.conn.put("meta", { key: "syncCursor", value: JSON.stringify(cursor) });
+  }
+
+  async clearSyncCursor(): Promise<void> {
+    await this.conn.delete("meta", "syncCursor");
   }
 
   // ── Clientes con link (public snapshot set) ───────────────────────────────

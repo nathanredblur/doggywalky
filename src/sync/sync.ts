@@ -43,6 +43,8 @@ export interface SyncLocal {
   addClienteConLink: (id: string) => Promise<void>;
   getSaldosIniciales: () => Promise<SaldoInicial[]>;
   putSaldoInicial: (s: SaldoInicial) => Promise<void>;
+  clearMovimientos: () => Promise<void>;
+  clearSyncCursor: () => Promise<void>;
 }
 
 export interface SyncDeps {
@@ -58,6 +60,7 @@ export interface Sync {
   pushPending(): Promise<void>;
   refresh(): Promise<void>;
   ensurePeriodo(): Promise<void>;
+  rebuildFromSheet(): Promise<void>;
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -459,6 +462,17 @@ export function createSync(deps: SyncDeps): Sync {
       if (rows.length > 0) {
         await deps.sheets.appendRows(spreadsheetId, TABS.saldosIniciales, rows);
       }
+    },
+
+    // ── rebuildFromSheet ──────────────────────────────────────────────────────
+    // Manual recovery: treat the Sheet as authoritative. Flush pending local
+    // changes FIRST so nothing is lost, then wipe local movimientos + the sync
+    // cursor and re-read the Sheet in full. Order is critical.
+    async rebuildFromSheet() {
+      await this.pushPending();
+      await deps.local.clearMovimientos();
+      await deps.local.clearSyncCursor();
+      await this.refresh();
     },
   };
 }

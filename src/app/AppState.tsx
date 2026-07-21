@@ -102,6 +102,7 @@ export interface AppStateContextValue extends Omit<AppStateData, "todosMovimient
   agregarHoras(clienteId: string, horas: number, nota?: string): Promise<void>;
   iniciarPaseo(mascotaId: string): Promise<void>;
   terminarPaseo(movId: string, consumidoEditable?: number): Promise<void>;
+  reconstruirCache(): Promise<void>;
 }
 
 const AppStateContext = createContext<AppStateContextValue | null>(null);
@@ -368,6 +369,11 @@ export function AppStateProvider({
     [store, outbox, newId, now, topeHoras, state.todosMovimientos],
   );
 
+  const reconstruirCache = useCallback(async (): Promise<void> => {
+    await sync.rebuildFromSheet();
+    await reloadState();
+  }, [sync, reloadState]);
+
   const value: AppStateContextValue = {
     clientes: state.clientes,
     mascotas: state.mascotas,
@@ -383,6 +389,7 @@ export function AppStateProvider({
     agregarHoras,
     iniciarPaseo,
     terminarPaseo,
+    reconstruirCache,
   };
 
   return <AppStateContext.Provider value={value}>{children}</AppStateContext.Provider>;
