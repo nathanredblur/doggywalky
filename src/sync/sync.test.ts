@@ -455,6 +455,26 @@ describe("refresh – unchanged modifiedTime", () => {
     expect(deps.sheets.readTab).not.toHaveBeenCalled();
     expect(deps.local.setSyncCursor).not.toHaveBeenCalled();
   });
+
+  it("does not wedge: a later refresh still reads once modifiedTime changes", async () => {
+    const deps = makeFakeDeps();
+    (deps.local.getSyncCursor as ReturnType<typeof vi.fn>).mockResolvedValue({
+      modifiedTime: "2026-07-20T09:00:00Z",
+      mes: "2026-07",
+      lastRow: 2,
+    });
+    // First refresh: unchanged → early return. Second: changed → must do work.
+    (deps.sheets.getModifiedTime as ReturnType<typeof vi.fn>)
+      .mockResolvedValueOnce("2026-07-20T09:00:00Z")
+      .mockResolvedValueOnce("2026-07-21T09:00:00Z");
+
+    const sync = createSync(deps);
+    await sync.refresh();
+    expect(deps.sheets.readTab).not.toHaveBeenCalled();
+
+    await sync.refresh();
+    expect(deps.sheets.readTab).toHaveBeenCalledWith(SS_ID, TABS.clientes);
+  });
 });
 
 describe("refresh – changed modifiedTime", () => {
@@ -621,15 +641,56 @@ describe("rebuildFromSheet", () => {
       (deps.local.clearMovimientos as ReturnType<typeof vi.fn>).mock.invocationCallOrder[0]!;
     const clearCursorOrder =
       (deps.local.clearSyncCursor as ReturnType<typeof vi.fn>).mock.invocationCallOrder[0]!;
-    // readTab fires during BOTH pushPending (snapshot regen) and refresh; the
-    // refresh read is the LAST one, so it must come after both clears.
-    const readTabOrders = (deps.sheets.readTab as ReturnType<typeof vi.fn>).mock
-      .invocationCallOrder;
-    const lastReadTabOrder = readTabOrders[readTabOrders.length - 1]!;
+    // getModifiedTime is called ONLY by refresh (not pushPending), so it cleanly
+    // marks the start of the authoritative re-read — it must come after both clears.
+    const refreshStartOrder =
+      (deps.sheets.getModifiedTime as ReturnType<typeof vi.fn>).mock.invocationCallOrder[0]!;
 
     expect(markSyncedOrder).toBeLessThan(clearMovOrder);
     expect(clearMovOrder).toBeLessThan(clearCursorOrder);
-    expect(clearCursorOrder).toBeLessThan(lastReadTabOrder);
+    expect(clearCursorOrder).toBeLessThan(refreshStartOrder);
+  });
+
+  it("is not coalesced with an ambient refresh still in flight", async () => {
+    const deps = makeFakeDeps();
+
+    // An ambient refresh (focus/visibility) reads the cursor BEFORE rebuild
+    // clears it, matches the remote modifiedTime, and would early-return — but we
+    // keep it IN FLIGHT by gating getModifiedTime so it never resolves during the
+    // test. If rebuild's authoritative refresh shared the coalescing guard, it
+    // would return this stale in-flight promise instead of doing a real read.
+    let releaseAmbient!: () => void;
+    const ambientGate = new Promise<void>((resolve) => {
+      releaseAmbient = resolve;
+    });
+    (deps.local.getSyncCursor as ReturnType<typeof vi.fn>).mockResolvedValue(undefined);
+    (deps.sheets.getModifiedTime as ReturnType<typeof vi.fn>).mockImplementationOnce(async () => {
+      await ambientGate; // ambient refresh hangs here, staying in flight
+      return "2026-07-20T10:00:00Z";
+    });
+
+    const sync = createSync(deps);
+
+    // Start the ambient refresh and let it reach the gated getModifiedTime.
+    const ambientDone = sync.refresh();
+    await Promise.resolve();
+
+    // rebuild must complete WITHOUT waiting on the hung ambient refresh.
+    await sync.rebuildFromSheet();
+
+    // Rebuild's authoritative read really happened (own getModifiedTime + tab read).
+    expect(deps.sheets.readTab).toHaveBeenCalledWith(SS_ID, TABS.clientes);
+    expect(deps.local.setSyncCursor).toHaveBeenCalled();
+
+    // Clear happened before the authoritative cursor write.
+    const clearCursorOrder =
+      (deps.local.clearSyncCursor as ReturnType<typeof vi.fn>).mock.invocationCallOrder[0]!;
+    const setCursorOrders = (deps.local.setSyncCursor as ReturnType<typeof vi.fn>).mock
+      .invocationCallOrder;
+    expect(setCursorOrders[setCursorOrders.length - 1]!).toBeGreaterThan(clearCursorOrder);
+
+    releaseAmbient();
+    await ambientDone;
   });
 
   it("does a full refresh even if a cursor still matches (cursor cleared first)", async () => {

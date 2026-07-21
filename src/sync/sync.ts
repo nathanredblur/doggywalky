@@ -309,43 +309,116 @@ export function createSync(deps: SyncDeps): Sync {
   let pushInFlight: Promise<void> | null = null;
   let refreshInFlight: Promise<void> | null = null;
 
+  // ── Unguarded work bodies ───────────────────────────────────────────────────
+  // The public pushPending/refresh wrap these with in-flight coalescing.
+  // rebuildFromSheet calls them DIRECTLY so recovery is never coalesced with an
+  // ambient (focus/visibility) refresh that read the cursor before it was cleared.
+
+  async function doPush(): Promise<void> {
+    const { spreadsheetId, folderId } = await resolveWorkspace();
+    const ops = await deps.outbox.pending();
+    const linkedClients = new Set(await deps.local.getClientesConLink());
+    const nowIso = deps.now().toISOString();
+
+    // Clients whose movimientos were applied — snapshots regenerated below.
+    // Accumulated across the loop so a mid-queue failure still flushes the
+    // snapshots of clients whose movimientos were already applied + synced.
+    const affectedClients = new Set<string>();
+
+    // Memoize which Movimientos tabs already had their header guaranteed in
+    // this pass. Fresh per flush so a tab recreated between flushes is
+    // re-ensured on the next one.
+    const ensuredMovimientos = new Set<string>();
+
+    try {
+      for (const op of ops) {
+        const clienteAfectado = await applyOp(op, spreadsheetId, deps, ensuredMovimientos);
+        if (clienteAfectado !== null) affectedClients.add(clienteAfectado);
+        // Mark synced only after the op was applied to sheets.
+        await deps.outbox.markSynced(op.id);
+      }
+    } finally {
+      // Regenerate snapshots for linked clients that had movimiento changes,
+      // even if the loop aborted mid-queue — the applied+synced clients above
+      // must not be left with a stale public snapshot.
+      for (const clienteId of affectedClients) {
+        if (linkedClients.has(clienteId)) {
+          await regenerateSnapshot(clienteId, folderId, deps, nowIso);
+        }
+      }
+    }
+  }
+
+  async function doRefresh(): Promise<void> {
+    const { spreadsheetId } = await resolveWorkspace();
+    const cursor = await deps.local.getSyncCursor();
+    const remoteModified = await deps.sheets.getModifiedTime(spreadsheetId);
+
+    if (cursor && cursor.modifiedTime === remoteModified) {
+      // Nothing changed — skip reads.
+      return;
+    }
+
+    // Read and upsert all Clientes.
+    const clienteRows = await deps.sheets.readTab(spreadsheetId, TABS.clientes);
+    for (const row of clienteRows.slice(1)) {
+      const cliente = filaACliente(row);
+      if (cliente !== null) await deps.local.putCliente(cliente);
+    }
+
+    // Read and upsert all Mascotas.
+    const mascotaRows = await deps.sheets.readTab(spreadsheetId, TABS.mascotas);
+    for (const row of mascotaRows.slice(1)) {
+      const mascota = filaAMascota(row);
+      if (mascota !== null) await deps.local.putMascota(mascota);
+    }
+
+    // Read and upsert all Saldos_Iniciales so ensurePeriodo has opening data.
+    const saldoRows = await deps.sheets.readTab(spreadsheetId, TABS.saldosIniciales);
+    for (const row of saldoRows.slice(1)) {
+      const saldo = filaASaldoInicial(row);
+      if (saldo !== null) await deps.local.putSaldoInicial(saldo);
+    }
+
+    // Read current month movimientos, only rows beyond the stored lastRow cursor.
+    const mes = mesDe(deps.now().toISOString());
+    const tab = movimientosTab(mes);
+    const movRows = await deps.sheets.readTab(spreadsheetId, tab);
+
+    // lastRow is the 1-based spreadsheet row number of the last row we've
+    // processed. Array index = rowNumber - 1, so the next row to read starts
+    // at array index lastRow (i.e. movRows[lastRow]).
+    //
+    // When the month rolls over, the target tab is a new month's tab whose
+    // rows start at array index 0, but the stored lastRow belongs to the
+    // previous month. Reusing it would skip the new month's first rows, so we
+    // reset to 0 whenever the cursor's month differs from the current month.
+    const startArrayIdx = cursor && cursor.mes === mes ? cursor.lastRow : 0;
+    const newRows = movRows.slice(startArrayIdx); // slice from next unread row
+
+    for (const row of newRows) {
+      const mov = filaAMovimiento(row);
+      if (mov !== null) {
+        await deps.local.putMovimiento(mov);
+      }
+    }
+
+    // After reading, the cursor advances to the total number of rows in the
+    // tab (1-based), which equals movRows.length.
+    const lastRow = movRows.length;
+
+    await deps.local.setSyncCursor({ modifiedTime: remoteModified, mes, lastRow });
+  }
+
   return {
     // ── pushPending ─────────────────────────────────────────────────────────
 
     async pushPending() {
       if (pushInFlight) return pushInFlight;
       const work = (async () => {
-        const { spreadsheetId, folderId } = await resolveWorkspace();
-        const ops = await deps.outbox.pending();
-        const linkedClients = new Set(await deps.local.getClientesConLink());
-        const nowIso = deps.now().toISOString();
-
-        // Clients whose movimientos were applied — snapshots regenerated below.
-        // Accumulated across the loop so a mid-queue failure still flushes the
-        // snapshots of clients whose movimientos were already applied + synced.
-        const affectedClients = new Set<string>();
-
-        // Memoize which Movimientos tabs already had their header guaranteed in
-        // this pass. Fresh per flush so a tab recreated between flushes is
-        // re-ensured on the next one.
-        const ensuredMovimientos = new Set<string>();
-
         try {
-          for (const op of ops) {
-            const clienteAfectado = await applyOp(op, spreadsheetId, deps, ensuredMovimientos);
-            if (clienteAfectado !== null) affectedClients.add(clienteAfectado);
-            // Mark synced only after the op was applied to sheets.
-            await deps.outbox.markSynced(op.id);
-          }
+          await doPush();
         } finally {
-          // Regenerate snapshots for linked clients that had movimiento changes,
-          // even if the loop aborted mid-queue — the applied+synced clients above
-          // must not be left with a stale public snapshot.
-          for (const clienteId of affectedClients) {
-            if (linkedClients.has(clienteId)) {
-              await regenerateSnapshot(clienteId, folderId, deps, nowIso);
-            }
-          }
           pushInFlight = null;
         }
       })();
@@ -358,65 +431,11 @@ export function createSync(deps: SyncDeps): Sync {
     async refresh() {
       if (refreshInFlight) return refreshInFlight;
       const work = (async () => {
-      const { spreadsheetId } = await resolveWorkspace();
-      const cursor = await deps.local.getSyncCursor();
-      const remoteModified = await deps.sheets.getModifiedTime(spreadsheetId);
-
-      if (cursor && cursor.modifiedTime === remoteModified) {
-        // Nothing changed — skip reads.
-        return;
-      }
-
-      // Read and upsert all Clientes.
-      const clienteRows = await deps.sheets.readTab(spreadsheetId, TABS.clientes);
-      for (const row of clienteRows.slice(1)) {
-        const cliente = filaACliente(row);
-        if (cliente !== null) await deps.local.putCliente(cliente);
-      }
-
-      // Read and upsert all Mascotas.
-      const mascotaRows = await deps.sheets.readTab(spreadsheetId, TABS.mascotas);
-      for (const row of mascotaRows.slice(1)) {
-        const mascota = filaAMascota(row);
-        if (mascota !== null) await deps.local.putMascota(mascota);
-      }
-
-      // Read and upsert all Saldos_Iniciales so ensurePeriodo has opening data.
-      const saldoRows = await deps.sheets.readTab(spreadsheetId, TABS.saldosIniciales);
-      for (const row of saldoRows.slice(1)) {
-        const saldo = filaASaldoInicial(row);
-        if (saldo !== null) await deps.local.putSaldoInicial(saldo);
-      }
-
-      // Read current month movimientos, only rows beyond the stored lastRow cursor.
-      const mes = mesDe(deps.now().toISOString());
-      const tab = movimientosTab(mes);
-      const movRows = await deps.sheets.readTab(spreadsheetId, tab);
-
-      // lastRow is the 1-based spreadsheet row number of the last row we've
-      // processed. Array index = rowNumber - 1, so the next row to read starts
-      // at array index lastRow (i.e. movRows[lastRow]).
-      //
-      // When the month rolls over, the target tab is a new month's tab whose
-      // rows start at array index 0, but the stored lastRow belongs to the
-      // previous month. Reusing it would skip the new month's first rows, so we
-      // reset to 0 whenever the cursor's month differs from the current month.
-      const startArrayIdx = cursor && cursor.mes === mes ? cursor.lastRow : 0;
-      const newRows = movRows.slice(startArrayIdx); // slice from next unread row
-
-      for (const row of newRows) {
-        const mov = filaAMovimiento(row);
-        if (mov !== null) {
-          await deps.local.putMovimiento(mov);
+        try {
+          await doRefresh();
+        } finally {
+          refreshInFlight = null;
         }
-      }
-
-      // After reading, the cursor advances to the total number of rows in the
-      // tab (1-based), which equals movRows.length.
-      const lastRow = movRows.length;
-
-      await deps.local.setSyncCursor({ modifiedTime: remoteModified, mes, lastRow });
-      refreshInFlight = null;
       })();
       refreshInFlight = work;
       return work;
@@ -468,11 +487,17 @@ export function createSync(deps: SyncDeps): Sync {
     // Manual recovery: treat the Sheet as authoritative. Flush pending local
     // changes FIRST so nothing is lost, then wipe local movimientos + the sync
     // cursor and re-read the Sheet in full. Order is critical.
+    //
+    // Calls the unguarded doPush/doRefresh bodies directly (not the coalescing
+    // public methods): otherwise an ambient focus/visibility refresh in flight —
+    // one that read the cursor BEFORE we cleared it — would be returned by the
+    // guard, skipping the authoritative post-clear re-read this feature exists to
+    // guarantee.
     async rebuildFromSheet() {
-      await this.pushPending();
+      await doPush();
       await deps.local.clearMovimientos();
       await deps.local.clearSyncCursor();
-      await this.refresh();
+      await doRefresh();
     },
   };
 }
