@@ -23,6 +23,24 @@ describe("saldosCierre", () => {
     expect(result.get("c2")).toBe(10);
   });
 
+  it("excluye movimientos anulados de la suma del cierre", () => {
+    const saldosIniciales: SaldoInicial[] = [
+      { mes: "2026-07", clienteId: "c1", horasIniciales: 5 },
+    ];
+    const movimientos: Movimiento[] = [
+      mov({ tipo: "paseo", clienteId: "c1", horas: -2, fechaHora: "2026-07-05T10:00:00Z" }),
+      mov({
+        tipo: "paseo",
+        clienteId: "c1",
+        horas: -3,
+        fechaHora: "2026-07-06T10:00:00Z",
+        anulado: true,
+      }),
+    ];
+    const result = saldosCierre("2026-07", saldosIniciales, movimientos);
+    expect(result.get("c1")).toBe(3);
+  });
+
   it("ignora saldos iniciales y movimientos de otros meses", () => {
     const saldosIniciales: SaldoInicial[] = [
       { mes: "2026-06", clienteId: "c1", horasIniciales: 100 },
@@ -83,6 +101,24 @@ describe("saldoInicialVigente", () => {
     ];
     // el único saldo inicial es posterior a julio -> sin base -> 0
     expect(saldoInicialVigente("c1", saldosIniciales, [], "2026-07")).toBe(0);
+  });
+
+  it("no arrastra un movimiento anulado de un mes anterior", () => {
+    const saldosIniciales: SaldoInicial[] = [
+      { mes: "2026-05", clienteId: "c1", horasIniciales: 10 },
+    ];
+    const movimientos: Movimiento[] = [
+      mov({ tipo: "paseo", clienteId: "c1", horas: -1, fechaHora: "2026-05-10T10:00:00Z" }),
+      mov({
+        tipo: "paseo",
+        clienteId: "c1",
+        horas: -6,
+        fechaHora: "2026-06-10T10:00:00Z",
+        anulado: true,
+      }),
+    ];
+    // base mayo (10) + mov mayo (-1); el mov anulado de junio NO se arrastra -> 9
+    expect(saldoInicialVigente("c1", saldosIniciales, movimientos, "2026-07")).toBe(9);
   });
 
   it("no pliega movimientos del mismo mes objetivo", () => {

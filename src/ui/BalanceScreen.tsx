@@ -8,6 +8,7 @@ export function BalanceScreen() {
     let vendidas = 0;
     let consumidas = 0;
     for (const mov of movimientosMes) {
+      if (mov.anulado === true) continue;
       if (mov.tipo === "horas_agregadas") {
         vendidas += mov.horas;
       } else if (mov.tipo === "paseo" && mov.horas < 0) {

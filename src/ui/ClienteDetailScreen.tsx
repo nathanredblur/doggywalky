@@ -199,7 +199,12 @@ export function ClienteDetailScreen({ onShare }: ClienteDetailScreenProps) {
                 {editandoMov === mov.id ? (
                   <form
                     onSubmit={(e) => void handleGuardarMovimiento(e, mov.id)}
-                    style={{ display: "flex", gap: "0.5rem", marginTop: "0.25rem", flexWrap: "wrap" }}
+                    style={{
+                      display: "flex",
+                      gap: "0.5rem",
+                      marginTop: "0.25rem",
+                      flexWrap: "wrap",
+                    }}
                   >
                     <label>
                       Horas del movimiento

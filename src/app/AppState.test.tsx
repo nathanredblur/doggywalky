@@ -94,6 +94,16 @@ async function setup(overrides?: Partial<Awaited<ReturnType<typeof makeCollab>>>
     </AppStateProvider>,
   );
   await waitFor(() => expect(screen.getByTestId("consumer")).toBeTruthy());
+  // Wait for the mount effect's load→refresh→reload chain to settle so tests
+  // do not race their own dispatches against the initial async reloadState.
+  await waitFor(() =>
+    expect(
+      (deps.sync as ReturnType<typeof makeFakeSync>).refreshCalls,
+    ).toBeGreaterThanOrEqual(1),
+  );
+  await act(async () => {
+    await Promise.resolve();
+  });
   return { deps, captured: () => captured!, unmount };
 }
 
@@ -110,7 +120,11 @@ describe("AppStateProvider — initial state", () => {
   it("calls sync.refresh() on mount", async () => {
     const deps = await makeCollab();
     const { deps: used } = await setup(deps);
-    expect((used.sync as ReturnType<typeof makeFakeSync>).refreshCalls).toBeGreaterThanOrEqual(1);
+    await waitFor(() =>
+      expect(
+        (used.sync as ReturnType<typeof makeFakeSync>).refreshCalls,
+      ).toBeGreaterThanOrEqual(1),
+    );
   });
 });
 

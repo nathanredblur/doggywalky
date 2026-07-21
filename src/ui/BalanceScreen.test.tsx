@@ -115,6 +115,22 @@ describe("BalanceScreen — totals", () => {
     );
   });
 
+  it("excludes anulado movimientos from the totals", async () => {
+    const { store, outbox } = await makeStore();
+    await store.putCliente({ id: "c1", nombre: "Ana", activo: true, creadoEn: BASE_TIME.toISOString() });
+    await store.putMovimiento({ id: "m1", fechaHora: BASE_TIME.toISOString(), tipo: "horas_agregadas", clienteId: "c1", horas: 5 });
+    // Anulado — must NOT count toward vendidas
+    await store.putMovimiento({ id: "m2", fechaHora: BASE_TIME.toISOString(), tipo: "horas_agregadas", clienteId: "c1", horas: 9, anulado: true });
+    // Anulado paseo — must NOT count toward consumidas
+    await store.putMovimiento({ id: "m3", fechaHora: BASE_TIME.toISOString(), tipo: "paseo", clienteId: "c1", horas: -4, anulado: true });
+
+    renderBalance(store, outbox);
+    await waitFor(() => {
+      expect(screen.getByLabelText(/horas vendidas/i)).toHaveTextContent("5");
+      expect(screen.getByLabelText(/horas consumidas/i)).toHaveTextContent("0");
+    });
+  });
+
   it("excludes movimientos from other months", async () => {
     const { store, outbox } = await makeStore();
     await store.putCliente({ id: "c1", nombre: "Ana", activo: true, creadoEn: BASE_TIME.toISOString() });

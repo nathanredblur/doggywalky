@@ -19,6 +19,7 @@ export function saldosCierre(
   }
 
   for (const m of movimientos) {
+    if (m.anulado === true) continue;
     if (mesDe(m.fechaHora) === mes) {
       result.set(m.clienteId, (result.get(m.clienteId) ?? 0) + m.horas);
     }
@@ -47,5 +48,8 @@ export function saldoInicialVigente(
     return mes >= mesBase && mes < mesObjetivo;
   });
 
-  return movIntermedios.reduce((acc, m) => acc + m.horas, base.horasIniciales);
+  return movIntermedios.reduce(
+    (acc, m) => (m.anulado === true ? acc : acc + m.horas),
+    base.horasIniciales,
+  );
 }
