@@ -67,7 +67,7 @@ describe("makeSheet — appendRows", () => {
     const { url, method, headers, body } = captureCall(fetchMock);
     expect(method).toBe("POST");
     expect(url).toBe(
-      "https://sheets.googleapis.com/v4/spreadsheets/sheet-id-1/values/Clientes:append?valueInputOption=RAW",
+      "https://sheets.googleapis.com/v4/spreadsheets/sheet-id-1/values/Clientes!A1:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS",
     );
     expect(headers["Authorization"]).toBe(authHeader());
     expect(body).toEqual({ values: [["r1c1", "r1c2"]] });
@@ -352,9 +352,9 @@ describe("makeSheet — ensureWorkspace (not found → create)", () => {
     const appendCalls = [3, 4, 5].map((i) => captureCall(fetchMock, i));
     const appendUrls = appendCalls.map((c) => c.url);
 
-    expect(appendUrls[0]).toContain("/values/Clientes:append");
-    expect(appendUrls[1]).toContain("/values/Mascotas:append");
-    expect(appendUrls[2]).toContain("/values/Saldos_Iniciales:append");
+    expect(appendUrls[0]).toContain("/values/Clientes!A1:append");
+    expect(appendUrls[1]).toContain("/values/Mascotas!A1:append");
+    expect(appendUrls[2]).toContain("/values/Saldos_Iniciales!A1:append");
 
     // Each append sends the correct header row
     expect(appendCalls[0]!.body).toEqual({ values: [[...HEADERS.clientes]] });

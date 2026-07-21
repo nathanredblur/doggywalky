@@ -129,7 +129,7 @@ export function makeSheet(auth: AuthLike): SheetClient {
     },
 
     async appendRows(spreadsheetId, tab, rows) {
-      const url = `${SHEETS_BASE}/${spreadsheetId}/values/${tab}:append?valueInputOption=RAW`;
+      const url = `${SHEETS_BASE}/${spreadsheetId}/values/${tab}!A1:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`;
       await http.post(url, { values: rows }, "appendRows");
     },
 
