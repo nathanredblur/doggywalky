@@ -81,6 +81,40 @@ describe("ClientePublicoScreen — success", () => {
     expect(screen.getByText(/Pago junio/i)).toBeInTheDocument();
   });
 
+  it("shows the dog name for a paseo with mascotaNombre", async () => {
+    const conMascota: SnapshotCliente = {
+      ...SAMPLE_SNAPSHOT,
+      movimientosRecientes: [
+        {
+          id: "m3",
+          fechaHora: "2025-06-12T09:00:00.000Z",
+          tipo: "paseo",
+          clienteId: "c1",
+          mascotaId: "mas1",
+          horas: -1,
+          mascotaNombre: "Luna",
+        },
+      ],
+    };
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(JSON.stringify(conMascota), { status: 200 }),
+    );
+
+    renderPublico("file-dog");
+    await waitFor(() => expect(screen.getByText("Ana García")).toBeInTheDocument());
+    expect(screen.getByText(/Paseo — Luna/)).toBeInTheDocument();
+  });
+
+  it("renders paseo without crashing when mascotaNombre is absent", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(JSON.stringify(SAMPLE_SNAPSHOT), { status: 200 }),
+    );
+
+    renderPublico("file-nodog");
+    await waitFor(() => expect(screen.getByText("Ana García")).toBeInTheDocument());
+    expect(screen.getByText("Paseo")).toBeInTheDocument();
+  });
+
   it("shows 'actualizado el' with formatted date", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
       new Response(JSON.stringify(SAMPLE_SNAPSHOT), { status: 200 }),

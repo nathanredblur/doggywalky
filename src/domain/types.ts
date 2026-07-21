@@ -43,11 +43,15 @@ export interface SaldoInicial {
 
 export type EstadoCuenta = "al_dia" | "mora";
 
+export interface MovimientoReciente extends Movimiento {
+  mascotaNombre?: string;
+}
+
 export interface SnapshotCliente {
   nombre: string;
   saldoHoras: number;
   estado: EstadoCuenta;
-  movimientosRecientes: Movimiento[];
+  movimientosRecientes: MovimientoReciente[];
   actualizadoEn: ISODateTime;
 }
 

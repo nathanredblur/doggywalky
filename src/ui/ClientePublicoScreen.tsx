@@ -111,7 +111,13 @@ export function ClientePublicoScreen() {
                   {mov.horas > 0 ? "+" : ""}{mov.horas.toFixed(1)} h
                 </span>
                 {" — "}
-                <span>{mov.tipo === "horas_agregadas" ? "Horas cargadas" : "Paseo"}</span>
+                <span>
+                  {mov.tipo === "horas_agregadas"
+                    ? "Horas cargadas"
+                    : mov.mascotaNombre
+                      ? `Paseo — ${mov.mascotaNombre}`
+                      : "Paseo"}
+                </span>
                 {mov.detalle && <> — <em>{mov.detalle}</em></>}
                 {" "}
                 <small style={{ color: "#666" }}>

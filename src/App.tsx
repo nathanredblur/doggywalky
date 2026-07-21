@@ -158,10 +158,11 @@ function AuthenticatedShell({ singletons, folderId, onSignOut }: AuthenticatedSh
     async (clienteId: string): Promise<string> => {
       const nowIso = new Date().toISOString();
       const mes = mesDe(nowIso);
-      const [cliente, saldosIniciales, movimientosMes] = await Promise.all([
+      const [cliente, saldosIniciales, movimientosMes, mascotas] = await Promise.all([
         store.getCliente(clienteId),
         store.getSaldosIniciales(),
         store.getMovimientosPorMes(mes),
+        store.getMascotas(),
       ]);
       if (!cliente) throw new Error(`Cliente ${clienteId} no encontrado`);
 
@@ -170,7 +171,7 @@ function AuthenticatedShell({ singletons, folderId, onSignOut }: AuthenticatedSh
         saldoBase,
         movimientosMes.filter((m) => m.clienteId === clienteId),
       );
-      const snapshot = construirSnapshot(cliente, saldoFinal, movimientosMes, nowIso);
+      const snapshot = construirSnapshot(cliente, saldoFinal, movimientosMes, nowIso, mascotas);
 
       await drive.upsertClientSnapshot(clienteId, folderId, snapshot);
       // Register so future pushPending refreshes this snapshot automatically.

@@ -2,7 +2,9 @@ import type {
   Cliente,
   EstadoCuenta,
   ISODateTime,
+  Mascota,
   Movimiento,
+  MovimientoReciente,
   SnapshotCliente,
 } from "@/domain/types";
 
@@ -39,11 +41,18 @@ export function construirSnapshot(
   saldo: number,
   movimientosRecientes: Movimiento[],
   ahora: ISODateTime,
+  mascotas: Mascota[],
 ): SnapshotCliente {
-  const recientes = movimientosRecientes
+  const nombrePorMascota = new Map(mascotas.map((m) => [m.id, m.nombre]));
+  const recientes: MovimientoReciente[] = movimientosRecientes
     .filter((m) => m.anulado !== true)
     .toSorted((a, b) => b.fechaHora.localeCompare(a.fechaHora))
-    .slice(0, MAX_RECIENTES);
+    .slice(0, MAX_RECIENTES)
+    .map((m) => {
+      if (m.tipo !== "paseo" || m.mascotaId === undefined) return m;
+      const mascotaNombre = nombrePorMascota.get(m.mascotaId);
+      return mascotaNombre === undefined ? m : { ...m, mascotaNombre };
+    });
 
   return {
     nombre: cliente.nombre,

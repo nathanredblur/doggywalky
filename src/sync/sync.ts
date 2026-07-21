@@ -209,7 +209,8 @@ async function regenerateSnapshot(
     saldo,
     movimientos.filter((m) => m.clienteId === clienteId),
   );
-  const snapshot = construirSnapshot(cliente, saldoFinal, movimientos, nowIso);
+  const mascotas = await deps.local.getMascotas();
+  const snapshot = construirSnapshot(cliente, saldoFinal, movimientos, nowIso, mascotas);
 
   await deps.drive.upsertClientSnapshot(clienteId, folderId, snapshot);
 }

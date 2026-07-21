@@ -292,6 +292,37 @@ describe("pushPending – snapshot regeneration", () => {
     );
   });
 
+  it("incluye el nombre de la mascota en el snapshot del paseo", async () => {
+    const mov = makeMovimiento({
+      clienteId: "c1",
+      tipo: "paseo",
+      horas: -1,
+      mascotaId: "m1",
+    });
+    const op: Operacion = { id: "op8b", tipo: "agregar_movimiento", payload: mov };
+    const cliente = makeCliente({ id: "c1" });
+    const mascota = makeMascota({ id: "m1", clienteId: "c1", nombre: "Toby" });
+
+    const deps = makeFakeDeps();
+    (deps.outbox.pending as ReturnType<typeof vi.fn>).mockResolvedValue([op]);
+    (deps.local.getClientesConLink as ReturnType<typeof vi.fn>).mockResolvedValue(["c1"]);
+    (deps.local.getCliente as ReturnType<typeof vi.fn>).mockResolvedValue(cliente);
+    (deps.local.getMovimientosPorMes as ReturnType<typeof vi.fn>).mockResolvedValue([mov]);
+    (deps.local.getSaldosIniciales as ReturnType<typeof vi.fn>).mockResolvedValue([]);
+    (deps.local.getMascotas as ReturnType<typeof vi.fn>).mockResolvedValue([mascota]);
+
+    const sync = createSync(deps);
+    await sync.pushPending();
+
+    expect(deps.drive.upsertClientSnapshot).toHaveBeenCalledWith(
+      "c1",
+      FOLDER_ID,
+      expect.objectContaining({
+        movimientosRecientes: [expect.objectContaining({ mascotaNombre: "Toby" })],
+      }),
+    );
+  });
+
   it("does NOT regenerate snapshot for unlinked clients", async () => {
     const mov = makeMovimiento({ clienteId: "c2" });
     const op: Operacion = { id: "op9", tipo: "agregar_movimiento", payload: mov };
