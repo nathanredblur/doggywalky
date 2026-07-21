@@ -5,32 +5,30 @@ Rama de trabajo: `feature/mvp`.
 
 ## 🐞 Bugs
 
-- [ ] **La tabla `Movimientos` no tiene encabezados.**
-  Se agregó la escritura del encabezado al crear el tab (commit `0ac53f7`), pero ese
-  código corre solo dentro de `ensurePeriodo()`, que se invoca al **iniciar sesión**.
-  Caso no cubierto: si el tab se borra/recrea sin volver a iniciar sesión, queda sin
-  encabezado. Arreglo propuesto: asegurar el encabezado también antes de cualquier
-  `append` de movimiento (o correr `ensurePeriodo`/`ensureTab`+header en `refresh`).
-  Verificar con hoja limpia + re-login.
+- [x] **La tabla `Movimientos` no tiene encabezados.** (commit `83141f7`)
+  Causa raíz: la ruta de escritura de movimientos (`applyOp`) hacía `append`/`upsert`
+  sin garantizar el encabezado; solo se escribía en `ensurePeriodo()` (al login).
+  Arreglo: `ensureMovimientosHeader` asegura tab+encabezado antes de cada escritura de
+  movimiento, memoizado por pasada de `pushPending`.
 
-- [ ] **Paseo fantasma de "0 horas" al inicio de la tabla.**
-  Tras recrear el tab quedaron los 3 paseos reales (1h, 0.5h, 0.5h) pero apareció un
-  paseo de 0 h al principio sin explicación. Hipótesis a investigar: fila de encabezado
-  mal parseada como movimiento, un `iniciarPaseo` terminado en 0, o artefacto de append
-  desalineado. Reproducir partiendo de una hoja limpia.
+- [x] **Paseo fantasma de "0 horas" al inicio de la tabla.** (commit `83141f7`)
+  Era consecuencia directa del bug anterior: sin encabezado, `findRowIndex` (que asume
+  fila 0 = encabezado) saltaba la fila del paseo activo en el índice 0, así que
+  `terminarPaseo` appendaba un duplicado en vez de actualizar, dejando la fila de 0 h
+  huérfana. Al garantizar el encabezado, `findRowIndex` acierta y no hay duplicado.
 
-- [ ] **La app muestra horas pagadas del cliente que NO están en el Sheet.**
-  Divergencia entre la caché local (IndexedDB) y el Sheet: el movimiento
-  `horas_agregadas` quedó guardado en local (optimista) pero no se escribió/leyó bien
-  del Sheet por el bug de alineación de columnas. Tras recrear la hoja limpia, validar
-  la reconciliación. Considerar una acción para **reconstruir la caché local desde el
-  Sheet** (o limpiarla) cuando diverjan.
+- [x] **La app muestra horas pagadas del cliente que NO están en el Sheet.**
+  (commits `2a03cdd`, `2c763c8`) Divergencia caché↔Sheet. Arreglo: acción manual
+  "Reconstruir caché desde el Sheet" en Ajustes (`rebuildFromSheet`: flush del outbox →
+  limpiar movimientos locales → resetear cursor → refresh autoritativo). Además se
+  corrigió que `rebuildFromSheet` no se coalesciera con un `refresh` ambiental y una
+  fuga de la guarda `refreshInFlight` en el early-return.
 
-- [ ] **"Compartir link" no hace nada.**
-  Revisar `handleShare` en `src/App.tsx` (`upsertClientSnapshot` → `getShareLink` →
-  `navigator.clipboard.writeText`). Posibles causas: error silencioso, `clipboard` no
-  disponible fuera de contexto seguro, o el snapshot público no se crea. Añadir
-  feedback visible (toast/estado) y manejo de errores.
+- [x] **"Compartir link" no hace nada.** (commit `d4e566a`)
+  `handleShare` en la UI no daba feedback ni capturaba errores, y el copiado al
+  portapapeles ocurría tras las llamadas lentas a Drive (activación de usuario expirada).
+  Arreglo: `onShare` devuelve el link; la UI muestra estado (`role=status`/`alert`),
+  copia best-effort al portapapeles y siempre muestra el link para copia manual.
 
 ## ✨ Funcionalidad
 
@@ -49,6 +47,19 @@ Rama de trabajo: `feature/mvp`.
 
 - [ ] **Vista pública del cliente: mostrar el perro** en los movimientos del mes.
 
+### Mejoras adicionales (tras 2ª prueba en vivo — hacer al final, antes del rediseño)
+
+- [ ] **G1 — Editar paseo siempre resta:** al editar un movimiento `paseo`, las horas
+  quedan siempre en negativo (descuento). Alternativa a evaluar: derivar el signo del
+  tipo en vez de guardar valores con signo.
+- [ ] **G2 — Ordenar movimientos por fecha y hora** (cronológico) en el listado.
+- [ ] **G3 — Persistir sesión:** no mostrar login al refrescar si ya se había iniciado
+  sesión (re-auth silencioso / detección de sesión válida al montar).
+- [ ] **G4 — Balance / clientes en mora:** mostrar cuántas horas en mora tiene cada
+  cliente y permitir ir a su página.
+- [ ] **G5 — Ocultar paseos en curso** (activos, sin `fin`) del listado de movimientos
+  del mes; aparecen al terminar el paseo.
+
 ## 🎨 Diseño / UX
 
 - [ ] **Migrar el diseño a Tailwind** y usar una skill de diseño (p. ej. `frontend-design`
@@ -61,7 +72,7 @@ Rama de trabajo: `feature/mvp`.
 
 ## Estado del MVP a la fecha
 
-- 284 tests en verde; `build`/`lint`/`typecheck` limpios.
+- 304 tests en verde; `build`/`lint`/`typecheck` limpios.
 - Login con Google funcionando (requiere agregar la cuenta como *test user* en la
   pantalla de consentimiento OAuth — ver README §3b).
 - Deploy a Cloudflare pendiente (paso manual del mantenedor).

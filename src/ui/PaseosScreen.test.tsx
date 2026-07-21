@@ -175,7 +175,7 @@ describe("PaseosScreen — terminar paseo", () => {
     expect(screen.getByText(/\d{2}:\d{2}/)).toBeInTheDocument();
   });
 
-  it("opens modal and confirms terminar with edited value", async () => {
+  it("opens modal and confirms terminar with edited hours + minutes", async () => {
     const { store, outbox } = await makeStore();
     await store.putCliente({ id: "c1", nombre: "Ana", activo: true, creadoEn: BASE_TIME.toISOString() });
     await store.putMascota({ id: "m1", clienteId: "c1", nombre: "Rex", activa: true, creadoEn: BASE_TIME.toISOString() });
@@ -200,10 +200,13 @@ describe("PaseosScreen — terminar paseo", () => {
       expect(screen.getByRole("dialog")).toBeInTheDocument(),
     );
 
-    // Edit the consumed value
-    const input = screen.getByRole("spinbutton");
-    await user.clear(input);
-    await user.type(input, "0.75");
+    // Edit the consumed value: 1h 15min => 1.25
+    const horasInput = screen.getByLabelText("Horas");
+    const minutosInput = screen.getByLabelText("Minutos");
+    await user.clear(horasInput);
+    await user.type(horasInput, "1");
+    await user.clear(minutosInput);
+    await user.type(minutosInput, "15");
 
     // Confirm
     await user.click(screen.getByRole("button", { name: /confirmar/i }));
@@ -213,10 +216,79 @@ describe("PaseosScreen — terminar paseo", () => {
       expect(screen.queryByRole("button", { name: /terminar/i })).not.toBeInTheDocument(),
     );
 
-    // Verify the movimiento was persisted with horas = -0.75
+    // Verify the movimiento was persisted with horas = -1.25
     const movs = await store.getMovimientos();
     const paseo = movs.find((m) => m.tipo === "paseo" && m.fin !== undefined);
-    expect(paseo?.horas).toBe(-0.75);
+    expect(paseo?.horas).toBe(-1.25);
+  });
+
+  it("confirms terminar with 0 horas / 30 minutos as 0.5", async () => {
+    const { store, outbox } = await makeStore();
+    await store.putCliente({ id: "c1", nombre: "Ana", activo: true, creadoEn: BASE_TIME.toISOString() });
+    await store.putMascota({ id: "m1", clienteId: "c1", nombre: "Rex", activa: true, creadoEn: BASE_TIME.toISOString() });
+
+    const user = userEvent.setup();
+    renderPaseos(store, outbox);
+
+    await waitFor(() => screen.getByRole("button", { name: /iniciar.*Rex/i }));
+    await user.click(screen.getByRole("button", { name: /iniciar.*Rex/i }));
+
+    await waitFor(() => screen.getByRole("button", { name: /terminar/i }));
+    await user.click(screen.getByRole("button", { name: /terminar/i }));
+
+    await waitFor(() => expect(screen.getByRole("dialog")).toBeInTheDocument());
+
+    const horasInput = screen.getByLabelText("Horas");
+    const minutosInput = screen.getByLabelText("Minutos");
+    await user.clear(horasInput);
+    await user.type(horasInput, "0");
+    await user.clear(minutosInput);
+    await user.type(minutosInput, "30");
+
+    await user.click(screen.getByRole("button", { name: /confirmar/i }));
+
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: /terminar/i })).not.toBeInTheDocument(),
+    );
+
+    const movs = await store.getMovimientos();
+    const paseo = movs.find((m) => m.tipo === "paseo" && m.fin !== undefined);
+    expect(paseo?.horas).toBe(-0.5);
+  });
+
+  it("clamps minutos above 59 down to 59 on confirm", async () => {
+    const { store, outbox } = await makeStore();
+    await store.putCliente({ id: "c1", nombre: "Ana", activo: true, creadoEn: BASE_TIME.toISOString() });
+    await store.putMascota({ id: "m1", clienteId: "c1", nombre: "Rex", activa: true, creadoEn: BASE_TIME.toISOString() });
+
+    const user = userEvent.setup();
+    renderPaseos(store, outbox);
+
+    await waitFor(() => screen.getByRole("button", { name: /iniciar.*Rex/i }));
+    await user.click(screen.getByRole("button", { name: /iniciar.*Rex/i }));
+
+    await waitFor(() => screen.getByRole("button", { name: /terminar/i }));
+    await user.click(screen.getByRole("button", { name: /terminar/i }));
+
+    await waitFor(() => expect(screen.getByRole("dialog")).toBeInTheDocument());
+
+    const horasInput = screen.getByLabelText("Horas");
+    const minutosInput = screen.getByLabelText("Minutos");
+    await user.clear(horasInput);
+    await user.type(horasInput, "0");
+    await user.clear(minutosInput);
+    await user.type(minutosInput, "90");
+
+    await user.click(screen.getByRole("button", { name: /confirmar/i }));
+
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: /terminar/i })).not.toBeInTheDocument(),
+    );
+
+    // 59 minutos => 59/60 = 0.9833... => stored negative
+    const movs = await store.getMovimientos();
+    const paseo = movs.find((m) => m.tipo === "paseo" && m.fin !== undefined);
+    expect(paseo?.horas).toBe(-(59 / 60));
   });
 
   it("can cancel the terminar modal without ending the walk", async () => {
@@ -368,7 +440,45 @@ describe("PaseosScreen — tope de paseo", () => {
 
     await waitFor(() => expect(screen.getByRole("dialog")).toBeInTheDocument());
 
-    const input = screen.getByRole("spinbutton");
-    expect(input).toHaveValue(0.5);
+    // Capped at 0.5h => pre-fills Horas 0 / Minutos 30
+    expect(screen.getByLabelText("Horas")).toHaveValue(0);
+    expect(screen.getByLabelText("Minutos")).toHaveValue(30);
+  });
+
+  it("splits suggested consumo into whole hours + minutes on prefill", async () => {
+    const { store, outbox } = await makeStore();
+    await store.putCliente({
+      id: "c1",
+      nombre: "Ana",
+      activo: true,
+      creadoEn: BASE_TIME.toISOString(),
+    });
+    await store.putMascota({
+      id: "m1",
+      clienteId: "c1",
+      nombre: "Rex",
+      activa: true,
+      creadoEn: BASE_TIME.toISOString(),
+    });
+
+    let currentTime = BASE_TIME.getTime();
+    const now = () => new Date(currentTime);
+    const user = userEvent.setup();
+    // topeHoras high enough not to cap
+    renderPaseos(store, outbox, now, 5);
+
+    await waitFor(() => screen.getByRole("button", { name: /iniciar.*Rex/i }));
+    await user.click(screen.getByRole("button", { name: /iniciar.*Rex/i }));
+
+    // Advance 1h 30min => suggested 1.5h => Horas 1 / Minutos 30
+    currentTime += 90 * 60 * 1000;
+
+    await waitFor(() => screen.getByRole("button", { name: /terminar/i }));
+    await user.click(screen.getByRole("button", { name: /terminar/i }));
+
+    await waitFor(() => expect(screen.getByRole("dialog")).toBeInTheDocument());
+
+    expect(screen.getByLabelText("Horas")).toHaveValue(1);
+    expect(screen.getByLabelText("Minutos")).toHaveValue(30);
   });
 });

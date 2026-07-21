@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from "react";
 import { useAppState } from "@/app/AppState";
 import { consumoPaseo } from "@/domain/saldo";
 import { esPaseoActivo } from "@/domain/paseos";
+import { decimalAHorasMinutos, horasMinutosADecimal } from "@/domain/tiempo";
 import "./PaseosScreen.css";
 
 // PaseosScreen derives active walks from `movimientosMes` (which is
@@ -17,7 +18,6 @@ interface TerminarModal {
   movId: string;
   inicio: string;
   mascotaNombre: string;
-  suggestedHoras: number;
 }
 
 function formatElapsed(ms: number): string {
@@ -25,6 +25,12 @@ function formatElapsed(ms: number): string {
   const mins = Math.floor(totalSecs / 60);
   const secs = totalSecs % 60;
   return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+}
+
+// Restringe los minutos al rango válido 0–59; NaN o negativos => 0.
+function clampMinutos(minutos: number): number {
+  if (Number.isNaN(minutos) || minutos < 0) return 0;
+  return Math.min(minutos, 59);
 }
 
 export function PaseosScreen({ now = () => new Date() }: PaseosScreenProps) {
@@ -48,6 +54,7 @@ export function PaseosScreen({ now = () => new Date() }: PaseosScreenProps) {
 
   const [modal, setModal] = useState<TerminarModal | null>(null);
   const [editedHoras, setEditedHoras] = useState<string>("");
+  const [editedMinutos, setEditedMinutos] = useState<string>("");
   const [startError, setStartError] = useState<string | null>(null);
 
   // Derive active walks directly from movimientosMes (reactively updated)
@@ -66,14 +73,17 @@ export function PaseosScreen({ now = () => new Date() }: PaseosScreenProps) {
   function handleOpenTerminar(movId: string, inicio: string, mascotaNombre: string) {
     const nowDate = nowRef.current();
     const suggestedHoras = consumoPaseo(inicio, nowDate.toISOString(), topeHoras);
-    setEditedHoras(String(Math.round(suggestedHoras * 100) / 100));
-    setModal({ movId, inicio, mascotaNombre, suggestedHoras });
+    const { horas, minutos } = decimalAHorasMinutos(suggestedHoras);
+    setEditedHoras(String(horas));
+    setEditedMinutos(String(minutos));
+    setModal({ movId, inicio, mascotaNombre });
   }
 
   async function handleConfirmTerminar() {
     if (!modal) return;
     const horasValue = parseFloat(editedHoras);
-    const consumed = isNaN(horasValue) ? modal.suggestedHoras : horasValue;
+    const minutosValue = clampMinutos(parseFloat(editedMinutos));
+    const consumed = horasMinutosADecimal(horasValue, minutosValue);
     await terminarPaseo(modal.movId, consumed);
     setModal(null);
   }
@@ -183,18 +193,43 @@ export function PaseosScreen({ now = () => new Date() }: PaseosScreenProps) {
             <h2 className="paseos-screen__modal-title">
               Terminar paseo de {modal.mascotaNombre}
             </h2>
-            <label className="paseos-screen__modal-label" htmlFor="consumo-horas">
-              Horas consumidas
-            </label>
-            <input
-              id="consumo-horas"
-              type="number"
-              min="0"
-              step="0.25"
-              value={editedHoras}
-              onChange={(e) => setEditedHoras(e.target.value)}
-              className="paseos-screen__modal-input"
-            />
+            <div className="paseos-screen__modal-fields">
+              <div className="paseos-screen__modal-field">
+                <label
+                  className="paseos-screen__modal-label"
+                  htmlFor="consumo-horas"
+                >
+                  Horas
+                </label>
+                <input
+                  id="consumo-horas"
+                  type="number"
+                  min="0"
+                  step="1"
+                  value={editedHoras}
+                  onChange={(e) => setEditedHoras(e.target.value)}
+                  className="paseos-screen__modal-input"
+                />
+              </div>
+              <div className="paseos-screen__modal-field">
+                <label
+                  className="paseos-screen__modal-label"
+                  htmlFor="consumo-minutos"
+                >
+                  Minutos
+                </label>
+                <input
+                  id="consumo-minutos"
+                  type="number"
+                  min="0"
+                  max="59"
+                  step="1"
+                  value={editedMinutos}
+                  onChange={(e) => setEditedMinutos(e.target.value)}
+                  className="paseos-screen__modal-input"
+                />
+              </div>
+            </div>
             <div className="paseos-screen__modal-actions">
               <button
                 type="button"
