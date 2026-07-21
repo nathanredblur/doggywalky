@@ -81,15 +81,46 @@ declare global {
   }
 }
 
+// Poll until the GIS SDK global is available (the script loads `async`), so a
+// fast click right after page load doesn't race the script download.
+export function waitForGis(timeoutMs = 10_000, intervalMs = 50): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const start = Date.now();
+    function check() {
+      if (window.google?.accounts?.oauth2) {
+        resolve();
+        return;
+      }
+      if (Date.now() - start >= timeoutMs) {
+        reject(
+          new Error(
+            "No se pudo cargar Google Identity Services. Verifica tu conexión a internet.",
+          ),
+        );
+        return;
+      }
+      setTimeout(check, intervalMs);
+    }
+    check();
+  });
+}
+
 export function gisTokenClient(clientId: string, scopes: string): TokenClient {
   return {
-    requestToken(): Promise<{ accessToken: string; expiresAt: number }> {
+    async requestToken(): Promise<{ accessToken: string; expiresAt: number }> {
+      if (!clientId) {
+        throw new Error(
+          "Falta VITE_GOOGLE_CLIENT_ID. Crea/edita el archivo .env y reinicia el servidor (pnpm dev).",
+        );
+      }
+      await waitForGis();
       return new Promise((resolve, reject) => {
-        if (!window.google?.accounts.oauth2) {
+        const oauth2 = window.google?.accounts?.oauth2;
+        if (!oauth2) {
           reject(new Error("Google Identity Services SDK not loaded"));
           return;
         }
-        const client = window.google.accounts.oauth2.initTokenClient({
+        const client = oauth2.initTokenClient({
           client_id: clientId,
           scope: scopes,
           callback(resp) {

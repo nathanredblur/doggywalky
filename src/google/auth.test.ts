@@ -1,6 +1,36 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import type { TokenClient } from "@/google/auth";
-import { createAuth } from "@/google/auth";
+import { createAuth, waitForGis } from "@/google/auth";
+
+// ── waitForGis ────────────────────────────────────────────────────────────────
+
+describe("waitForGis", () => {
+  afterEach(() => {
+    delete (window as unknown as { google?: unknown }).google;
+    vi.useRealTimers();
+  });
+
+  it("resolves immediately when the SDK is already present", async () => {
+    (window as unknown as { google?: unknown }).google = { accounts: { oauth2: {} } };
+    await expect(waitForGis(1000, 50)).resolves.toBeUndefined();
+  });
+
+  it("resolves once the SDK appears later", async () => {
+    vi.useFakeTimers();
+    const p = waitForGis(1000, 50);
+    (window as unknown as { google?: unknown }).google = { accounts: { oauth2: {} } };
+    await vi.advanceTimersByTimeAsync(60);
+    await expect(p).resolves.toBeUndefined();
+  });
+
+  it("rejects on timeout when the SDK never loads", async () => {
+    vi.useFakeTimers();
+    const p = waitForGis(200, 50);
+    const assertion = expect(p).rejects.toThrow(/Google Identity Services/);
+    await vi.advanceTimersByTimeAsync(300);
+    await assertion;
+  });
+});
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
