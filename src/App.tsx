@@ -142,8 +142,16 @@ function AuthenticatedShell({ singletons, folderId, onSignOut }: AuthenticatedSh
   const [lastSyncError, setLastSyncError] = useState(false);
   const { status, pendingCount } = useSyncStatus(outbox, lastSyncError);
 
-  // Re-read tope from localStorage each render (cheap; avoids a stale cap).
-  const topeHoras = readTopeHoras();
+  // Read tope from localStorage on mount; refresh when another tab writes it.
+  const [topeHoras, setTopeHoras] = useState(readTopeHoras);
+
+  useEffect(() => {
+    function onStorage(e: StorageEvent) {
+      if (e.key === TOPE_STORAGE_KEY) setTopeHoras(readTopeHoras());
+    }
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
 
   const handleShare = useCallback(
     async (clienteId: string): Promise<void> => {
