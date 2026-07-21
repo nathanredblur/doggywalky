@@ -885,3 +885,63 @@ describe("ensurePeriodo – writes Movimientos header when tab is newly created"
     expect(headerCall).toBeUndefined();
   });
 });
+
+// ── pushPending – concurrency guard ───────────────────────────────────────────
+
+describe("pushPending – concurrent calls coalesce", () => {
+  it("applies each queued op exactly once when two pushPending calls overlap", async () => {
+    const deps = makeFakeDeps();
+    const op: Operacion = {
+      id: "op-conc",
+      tipo: "crear_cliente",
+      payload: makeCliente({ id: "c-conc" }),
+    };
+    (deps.outbox.pending as ReturnType<typeof vi.fn>).mockResolvedValue([op]);
+
+    // Make appendRows slow so the second call starts while the first is running.
+    let resolveAppend!: () => void;
+    const appendDone = new Promise<void>((r) => { resolveAppend = r; });
+    (deps.sheets.appendRows as ReturnType<typeof vi.fn>).mockReturnValueOnce(appendDone);
+
+    const sync = createSync(deps);
+    // Fire both calls without awaiting the first.
+    const first = sync.pushPending();
+    const second = sync.pushPending();
+
+    // Unblock the slow append.
+    resolveAppend();
+    await Promise.all([first, second]);
+
+    // op must have been applied and marked synced exactly once.
+    expect(deps.sheets.appendRows).toHaveBeenCalledTimes(1);
+    expect(deps.outbox.markSynced).toHaveBeenCalledTimes(1);
+    expect(deps.outbox.markSynced).toHaveBeenCalledWith("op-conc");
+  });
+});
+
+// ── refresh – concurrency guard ───────────────────────────────────────────────
+
+describe("refresh – concurrent calls coalesce", () => {
+  it("reads Clientes tab exactly once when two refresh calls overlap", async () => {
+    const deps = makeFakeDeps();
+
+    // Make getModifiedTime slow so the second refresh starts while the first runs.
+    let resolveModified!: () => void;
+    const modifiedDone = new Promise<void>((r) => { resolveModified = r; });
+    (deps.sheets.getModifiedTime as ReturnType<typeof vi.fn>).mockReturnValueOnce(
+      modifiedDone.then(() => "2026-07-20T09:00:00Z"),
+    );
+
+    const sync = createSync(deps);
+    const first = sync.refresh();
+    const second = sync.refresh();
+
+    resolveModified();
+    await Promise.all([first, second]);
+
+    // readTab for Clientes should be called exactly once despite two concurrent refreshes.
+    const readCalls = (deps.sheets.readTab as ReturnType<typeof vi.fn>).mock.calls;
+    const clienteReads = readCalls.filter(([, tab]) => tab === TABS.clientes);
+    expect(clienteReads).toHaveLength(1);
+  });
+});

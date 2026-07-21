@@ -252,42 +252,58 @@ export function createSync(deps: SyncDeps): Sync {
     }
   }
 
+  // ── Concurrency guards ──────────────────────────────────────────────────────
+  // Both pushPending and refresh are triggered from multiple entry points
+  // (mount, visibility, focus). Coalesce concurrent callers so they share the
+  // same in-flight promise instead of running duplicate passes.
+
+  let pushInFlight: Promise<void> | null = null;
+  let refreshInFlight: Promise<void> | null = null;
+
   return {
     // ── pushPending ─────────────────────────────────────────────────────────
 
     async pushPending() {
-      const { spreadsheetId, folderId } = await resolveWorkspace();
-      const ops = await deps.outbox.pending();
-      const linkedClients = new Set(await deps.local.getClientesConLink());
-      const nowIso = deps.now().toISOString();
+      if (pushInFlight) return pushInFlight;
+      const work = (async () => {
+        const { spreadsheetId, folderId } = await resolveWorkspace();
+        const ops = await deps.outbox.pending();
+        const linkedClients = new Set(await deps.local.getClientesConLink());
+        const nowIso = deps.now().toISOString();
 
-      // Clients whose movimientos were applied — snapshots regenerated below.
-      // Accumulated across the loop so a mid-queue failure still flushes the
-      // snapshots of clients whose movimientos were already applied + synced.
-      const affectedClients = new Set<string>();
+        // Clients whose movimientos were applied — snapshots regenerated below.
+        // Accumulated across the loop so a mid-queue failure still flushes the
+        // snapshots of clients whose movimientos were already applied + synced.
+        const affectedClients = new Set<string>();
 
-      try {
-        for (const op of ops) {
-          const clienteAfectado = await applyOp(op, spreadsheetId, deps);
-          if (clienteAfectado !== null) affectedClients.add(clienteAfectado);
-          // Mark synced only after the op was applied to sheets.
-          await deps.outbox.markSynced(op.id);
-        }
-      } finally {
-        // Regenerate snapshots for linked clients that had movimiento changes,
-        // even if the loop aborted mid-queue — the applied+synced clients above
-        // must not be left with a stale public snapshot.
-        for (const clienteId of affectedClients) {
-          if (linkedClients.has(clienteId)) {
-            await regenerateSnapshot(clienteId, folderId, deps, nowIso);
+        try {
+          for (const op of ops) {
+            const clienteAfectado = await applyOp(op, spreadsheetId, deps);
+            if (clienteAfectado !== null) affectedClients.add(clienteAfectado);
+            // Mark synced only after the op was applied to sheets.
+            await deps.outbox.markSynced(op.id);
           }
+        } finally {
+          // Regenerate snapshots for linked clients that had movimiento changes,
+          // even if the loop aborted mid-queue — the applied+synced clients above
+          // must not be left with a stale public snapshot.
+          for (const clienteId of affectedClients) {
+            if (linkedClients.has(clienteId)) {
+              await regenerateSnapshot(clienteId, folderId, deps, nowIso);
+            }
+          }
+          pushInFlight = null;
         }
-      }
+      })();
+      pushInFlight = work;
+      return work;
     },
 
     // ── refresh ─────────────────────────────────────────────────────────────
 
     async refresh() {
+      if (refreshInFlight) return refreshInFlight;
+      const work = (async () => {
       const { spreadsheetId } = await resolveWorkspace();
       const cursor = await deps.local.getSyncCursor();
       const remoteModified = await deps.sheets.getModifiedTime(spreadsheetId);
@@ -346,6 +362,10 @@ export function createSync(deps: SyncDeps): Sync {
       const lastRow = movRows.length;
 
       await deps.local.setSyncCursor({ modifiedTime: remoteModified, mes, lastRow });
+      refreshInFlight = null;
+      })();
+      refreshInFlight = work;
+      return work;
     },
 
     // ── ensurePeriodo ───────────────────────────────────────────────────────
