@@ -1,7 +1,13 @@
 import { type FormEvent, useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { useAppState } from "@/app/AppState";
+import { Button } from "@/ui/components/Button";
 import type { Cliente } from "@/domain/types";
+
+const FIELD_LABEL_CLASS = "text-sm font-medium text-body";
+const FIELD_INPUT_CLASS =
+  "w-full rounded-sm border border-hairline px-3 py-2.5 text-base text-ink " +
+  "outline-none focus:border-ink";
 
 export function ClienteEditarScreen() {
   const { id } = useParams<{ id: string }>();
@@ -26,8 +32,8 @@ export function ClienteEditarScreen() {
 
   if (!cliente) {
     return (
-      <main>
-        <p>Cliente no encontrado.</p>
+      <main className="mx-auto max-w-[600px] p-4">
+        <p className="text-sm text-muted">Cliente no encontrado.</p>
       </main>
     );
   }
@@ -49,66 +55,82 @@ export function ClienteEditarScreen() {
   }
 
   return (
-    <main>
+    <main className="mx-auto max-w-[600px] p-4">
       <button
         type="button"
         onClick={() => void navigate(`/clientes/${clienteId}`)}
-        style={{ marginBottom: "0.5rem" }}
+        className="mb-2 inline-flex min-h-11 items-center text-sm font-medium text-muted
+          transition-colors hover:text-ink"
       >
         ← Volver
       </button>
 
-      <h1>Editar cliente</h1>
+      <h1 className="text-[22px] font-semibold tracking-tight text-ink">Editar cliente</h1>
 
-      <form onSubmit={(e) => void handleSubmit(e)}>
-        <div>
-          <label htmlFor="edit-nombre">Nombre</label>
+      <form onSubmit={(e) => void handleSubmit(e)} className="mt-4 flex flex-col gap-3">
+        <div className="flex flex-col gap-1.5">
+          <label className={FIELD_LABEL_CLASS} htmlFor="edit-nombre">
+            Nombre
+          </label>
           <input
             id="edit-nombre"
             type="text"
+            className={FIELD_INPUT_CLASS}
             value={nombre}
             onChange={(e) => setNombre(e.target.value)}
             autoFocus
             required
           />
         </div>
-        <div>
-          <label htmlFor="edit-telefono">Teléfono</label>
+        <div className="flex flex-col gap-1.5">
+          <label className={FIELD_LABEL_CLASS} htmlFor="edit-telefono">
+            Teléfono
+          </label>
           <input
             id="edit-telefono"
             type="text"
+            className={FIELD_INPUT_CLASS}
             value={telefono}
             onChange={(e) => setTelefono(e.target.value)}
             placeholder="+57 300 123 4567"
           />
         </div>
-        <div>
-          <label htmlFor="edit-notas">Notas</label>
+        <div className="flex flex-col gap-1.5">
+          <label className={FIELD_LABEL_CLASS} htmlFor="edit-notas">
+            Notas
+          </label>
           <textarea
             id="edit-notas"
+            className={`${FIELD_INPUT_CLASS} min-h-20 resize-y`}
             value={notas}
             onChange={(e) => setNotas(e.target.value)}
           />
         </div>
-        <div>
-          <label htmlFor="edit-activo">
-            <input
-              id="edit-activo"
-              type="checkbox"
-              checked={activo}
-              onChange={(e) => setActivo(e.target.checked)}
-            />
-            {" "}Activo
-          </label>
-        </div>
-        <div style={{ display: "flex", gap: "0.5rem", marginTop: "0.5rem" }}>
-          <button type="submit">Guardar</button>
-          <button
+        <label
+          htmlFor="edit-activo"
+          className="flex items-center gap-2 text-sm font-medium text-body"
+        >
+          <input
+            id="edit-activo"
+            type="checkbox"
+            className="size-4 accent-primary"
+            checked={activo}
+            onChange={(e) => setActivo(e.target.checked)}
+          />
+          Activo
+        </label>
+        <div className="mt-1 flex gap-3">
+          <Button type="submit" className="flex-1">
+            Guardar
+          </Button>
+          <Button
             type="button"
+            variant="secondary"
+            className="flex-1"
             onClick={() => void navigate(`/clientes/${clienteId}`)}
           >
             Cancelar
-          </button>
+          </Button>
         </div>
       </form>
     </main>
