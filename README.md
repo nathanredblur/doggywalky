@@ -51,6 +51,20 @@ En el proyecto, ve a **APIs y servicios → Biblioteca** y habilita:
    - `https://tu-dominio.pages.dev` (dominio de Cloudflare — agregar cuando esté disponible)
 5. Los URIs de redireccionamiento autorizados se pueden dejar vacíos (la app usa el flujo de token implícito con GIS)
 
+### 3b. Autorizar a los usuarios de prueba (pantalla de consentimiento)
+
+Mientras la app esté en estado de publicación **"Testing"**, Google solo permite iniciar
+sesión a las cuentas agregadas como usuarios de prueba. Si no, aparece el error
+*"has not completed the Google verification process… can only be accessed by
+developer-approved testers"*.
+
+1. Ve a **APIs y servicios → Pantalla de consentimiento de OAuth**
+2. En **Usuarios de prueba (Test users)** → **+ Add users**
+3. Agrega el correo de Google de la paseadora (y el tuyo para probar) → **Guardar**
+
+> El scope usado (`drive.file`) es acotado; para uso personal/beta basta con dejar la app
+> en "Testing" y agregar a los testers. Alternativamente puede publicarse "En producción".
+
 ### 4. Configurar la variable de entorno
 
 Copia el **ID de cliente** (termina en `.apps.googleusercontent.com`) y crea `.env`:
