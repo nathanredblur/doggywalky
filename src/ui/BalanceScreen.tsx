@@ -1,8 +1,9 @@
 import { useMemo } from "react";
+import { Link } from "react-router-dom";
 import { useAppState } from "@/app/AppState";
 
 export function BalanceScreen() {
-  const { clientes, movimientosMes, estadoDe } = useAppState();
+  const { clientes, movimientosMes, estadoDe, saldoDe } = useAppState();
 
   const { horasVendidas, horasConsumidas } = useMemo(() => {
     let vendidas = 0;
@@ -48,7 +49,10 @@ export function BalanceScreen() {
           <h2>Clientes en mora</h2>
           <ul aria-label="en mora">
             {clientesEnMora.map((c) => (
-              <li key={c.id}>{c.nombre}</li>
+              <li key={c.id}>
+                <Link to={`/clientes/${c.id}`}>{c.nombre}</Link>
+                {` — ${Math.abs(saldoDe(c.id)).toFixed(1)} h en mora`}
+              </li>
             ))}
           </ul>
         </section>

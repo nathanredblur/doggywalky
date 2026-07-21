@@ -171,4 +171,30 @@ describe("BalanceScreen — mora list", () => {
 
     expect(screen.queryByText(/Ana \(al día\)/)).not.toBeInTheDocument();
   });
+
+  it("shows the hours-in-arrears magnitude for a mora client", async () => {
+    const { store, outbox } = await makeStore();
+    await store.putCliente({ id: "c2", nombre: "María López", activo: true, creadoEn: BASE_TIME.toISOString() });
+    await store.putMovimiento({ id: "m1", fechaHora: BASE_TIME.toISOString(), tipo: "paseo", clienteId: "c2", horas: -2.5 });
+
+    renderBalance(store, outbox);
+    await waitFor(() =>
+      expect(
+        screen.getByText(
+          (_content, el) =>
+            el?.tagName === "LI" && el.textContent === "María López — 2.5 h en mora",
+        ),
+      ).toBeInTheDocument(),
+    );
+  });
+
+  it("links each mora entry to the client's detail page", async () => {
+    const { store, outbox } = await makeStore();
+    await store.putCliente({ id: "c2", nombre: "María López", activo: true, creadoEn: BASE_TIME.toISOString() });
+    await store.putMovimiento({ id: "m1", fechaHora: BASE_TIME.toISOString(), tipo: "paseo", clienteId: "c2", horas: -2.5 });
+
+    renderBalance(store, outbox);
+    const link = await screen.findByRole("link", { name: /María López/ });
+    expect(link).toHaveAttribute("href", "/clientes/c2");
+  });
 });
