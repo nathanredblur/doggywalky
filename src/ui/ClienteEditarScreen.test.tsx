@@ -1,6 +1,6 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { LocalStore } from "@/store/localStore";
 import { Outbox } from "@/store/outbox";
@@ -44,8 +44,12 @@ async function makeStore() {
 
 const BASE_TIME = new Date("2025-06-15T10:00:00.000Z");
 
-function renderEditar(store: LocalStore, outbox: Outbox, clienteId: string) {
-  const sync = makeFakeSync();
+function renderEditar(
+  store: LocalStore,
+  outbox: Outbox,
+  clienteId: string,
+  sync: Sync = makeFakeSync(),
+) {
   return render(
     <MemoryRouter initialEntries={[`/clientes/${clienteId}/editar`]}>
       <AppStateProvider
@@ -80,6 +84,47 @@ describe("ClienteEditarScreen — pre-fills form", () => {
     await waitFor(() =>
       expect(screen.getByDisplayValue("Ana García")).toBeInTheDocument(),
     );
+  });
+});
+
+describe("ClienteEditarScreen — mid-edit reload", () => {
+  it("keeps the edited nombre when a delayed background reload lands mid-edit", async () => {
+    const { store, outbox } = await makeStore();
+    await store.putCliente({
+      id: "c1",
+      nombre: "Ana García",
+      activo: true,
+      creadoEn: BASE_TIME.toISOString(),
+    });
+
+    // Gate sync.refresh so the SECOND mount reloadState fires only on release —
+    // reproducing a background reload that lands while the user is typing.
+    let release!: () => void;
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    const sync: Sync = { ...makeFakeSync(), refresh: () => gate };
+    const getClientesSpy = vi.spyOn(store, "getClientes");
+
+    const user = userEvent.setup();
+    renderEditar(store, outbox, "c1", sync);
+
+    // First reload pre-fills the field.
+    await waitFor(() =>
+      expect(screen.getByDisplayValue("Ana García")).toBeInTheDocument(),
+    );
+    expect(getClientesSpy).toHaveBeenCalledTimes(1);
+
+    const input = screen.getByLabelText(/nombre/i);
+    await user.clear(input);
+    await user.type(input, "Ana Rodríguez");
+
+    // Release the gate: the second reload now runs after the edit.
+    release();
+    await waitFor(() => expect(getClientesSpy).toHaveBeenCalledTimes(2));
+
+    // The reload must NOT clobber what the user typed.
+    await waitFor(() => expect(input).toHaveValue("Ana Rodríguez"));
   });
 });
 

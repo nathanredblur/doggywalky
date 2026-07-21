@@ -1,4 +1,4 @@
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { useAppState } from "@/app/AppState";
 import { Button } from "@/ui/components/Button";
@@ -21,8 +21,13 @@ export function ClienteEditarScreen() {
   const [notas, setNotas] = useState("");
   const [activo, setActivo] = useState(true);
 
+  // Pre-fill the form once per client id. Keying on the object reference would
+  // re-run on every background reload (AppState reloads on mount and on
+  // focus/visibility), clobbering edits in progress with the stored values.
+  const prefilledId = useRef<string | undefined>(undefined);
   useEffect(() => {
-    if (cliente) {
+    if (cliente && prefilledId.current !== cliente.id) {
+      prefilledId.current = cliente.id;
       setNombre(cliente.nombre);
       setTelefono(cliente.telefono ?? "");
       setNotas(cliente.notas ?? "");
