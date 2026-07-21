@@ -1,0 +1,168 @@
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import React from "react";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { LocalStore } from "@/store/localStore";
+import { Outbox } from "@/store/outbox";
+import { AppStateProvider } from "@/app/AppState";
+import { ClienteDetailScreen } from "@/ui/ClienteDetailScreen";
+import type { Sync } from "@/sync/sync";
+
+function makeFakeSync(): Sync {
+  return {
+    async refresh() {},
+    async pushPending() {},
+    async ensurePeriodo() {},
+  };
+}
+
+let dbCounter = 0;
+function freshNames() {
+  dbCounter++;
+  return { storeDb: `cds-store-${dbCounter}`, outboxDb: `cds-outbox-${dbCounter}` };
+}
+
+let idCounter = 0;
+function newId() {
+  idCounter++;
+  return `id-${idCounter}`;
+}
+
+async function makeStore() {
+  const { storeDb, outboxDb } = freshNames();
+  const store = new LocalStore(storeDb);
+  await store.open();
+  const outbox = new Outbox(outboxDb);
+  await outbox.open();
+  return { store, outbox };
+}
+
+const BASE_TIME = new Date("2025-06-15T10:00:00.000Z");
+
+function renderDetail(
+  store: LocalStore,
+  outbox: Outbox,
+  clienteId: string,
+  onShare?: () => Promise<void>,
+) {
+  const sync = makeFakeSync();
+  const shareFn = onShare ?? (() => Promise.resolve());
+  return render(
+    <MemoryRouter initialEntries={[`/clientes/${clienteId}`]}>
+      <AppStateProvider
+        store={store}
+        outbox={outbox}
+        sync={sync}
+        now={() => BASE_TIME}
+        newId={newId}
+        dispositivo="test"
+      >
+        <Routes>
+          <Route
+            path="/clientes/:id"
+            element={<ClienteDetailScreen onShare={shareFn} />}
+          />
+          <Route path="/clientes" element={<div>Lista de clientes</div>} />
+          <Route
+            path="/clientes/:id/agregar-horas"
+            element={<div>Agregar horas</div>}
+          />
+        </Routes>
+      </AppStateProvider>
+    </MemoryRouter>,
+  );
+}
+
+beforeEach(() => {
+  idCounter = 0;
+});
+
+describe("ClienteDetailScreen — info", () => {
+  it("shows client name, saldo and estado", async () => {
+    const { store, outbox } = await makeStore();
+    await store.putCliente({ id: "c1", nombre: "Ana García", activo: true, creadoEn: BASE_TIME.toISOString() });
+    await store.putMovimiento({
+      id: "m1",
+      fechaHora: BASE_TIME.toISOString(),
+      tipo: "horas_agregadas",
+      clienteId: "c1",
+      horas: 5,
+    });
+
+    renderDetail(store, outbox, "c1");
+    await waitFor(() => expect(screen.getByText("Ana García")).toBeInTheDocument());
+
+    expect(screen.getByLabelText(/saldo de Ana García/i)).toHaveTextContent("5");
+    expect(screen.getByLabelText(/estado de Ana García/i)).toHaveTextContent("al día");
+  });
+
+  it("shows dogs for the client", async () => {
+    const { store, outbox } = await makeStore();
+    await store.putCliente({ id: "c1", nombre: "Ana García", activo: true, creadoEn: BASE_TIME.toISOString() });
+    await store.putMascota({ id: "d1", clienteId: "c1", nombre: "Rex", activa: true, creadoEn: BASE_TIME.toISOString() });
+    await store.putMascota({ id: "d2", clienteId: "c1", nombre: "Luna", activa: true, creadoEn: BASE_TIME.toISOString() });
+
+    renderDetail(store, outbox, "c1");
+    await waitFor(() => expect(screen.getByText("Ana García")).toBeInTheDocument());
+
+    expect(screen.getByText("Rex")).toBeInTheDocument();
+    expect(screen.getByText("Luna")).toBeInTheDocument();
+  });
+
+  it("shows movimientos del mes for the client", async () => {
+    const { store, outbox } = await makeStore();
+    await store.putCliente({ id: "c1", nombre: "Ana García", activo: true, creadoEn: BASE_TIME.toISOString() });
+    await store.putMovimiento({
+      id: "m1",
+      fechaHora: BASE_TIME.toISOString(),
+      tipo: "horas_agregadas",
+      clienteId: "c1",
+      horas: 4,
+      detalle: "Pago junio",
+    });
+
+    renderDetail(store, outbox, "c1");
+    await waitFor(() => expect(screen.getByText("Ana García")).toBeInTheDocument());
+
+    expect(screen.getByText(/Pago junio/)).toBeInTheDocument();
+  });
+
+  it("shows unknown client message when id does not exist", async () => {
+    const { store, outbox } = await makeStore();
+
+    renderDetail(store, outbox, "nonexistent");
+    await waitFor(() =>
+      expect(screen.getByText(/cliente no encontrado/i)).toBeInTheDocument(),
+    );
+  });
+});
+
+describe("ClienteDetailScreen — actions", () => {
+  it("calls onShare when Compartir link is clicked", async () => {
+    const { store, outbox } = await makeStore();
+    await store.putCliente({ id: "c1", nombre: "Ana García", activo: true, creadoEn: BASE_TIME.toISOString() });
+
+    const shareFn = vi.fn().mockResolvedValue(undefined);
+    const user = userEvent.setup();
+    renderDetail(store, outbox, "c1", shareFn);
+
+    await waitFor(() => expect(screen.getByText("Ana García")).toBeInTheDocument());
+    await user.click(screen.getByRole("button", { name: /compartir/i }));
+
+    expect(shareFn).toHaveBeenCalledOnce();
+  });
+
+  it("Agregar horas button navigates to add-hours route", async () => {
+    const { store, outbox } = await makeStore();
+    await store.putCliente({ id: "c1", nombre: "Ana García", activo: true, creadoEn: BASE_TIME.toISOString() });
+
+    const user = userEvent.setup();
+    renderDetail(store, outbox, "c1");
+
+    await waitFor(() => expect(screen.getByText("Ana García")).toBeInTheDocument());
+    await user.click(screen.getByRole("button", { name: /agregar horas/i }));
+
+    await waitFor(() => expect(screen.getByText("Agregar horas")).toBeInTheDocument());
+  });
+});
