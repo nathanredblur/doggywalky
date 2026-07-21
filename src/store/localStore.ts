@@ -1,11 +1,18 @@
 import { openDB, type IDBPDatabase } from "idb";
-import type { Cliente, Mascota, Movimiento } from "@/domain/types";
+import type { Cliente, Mascota, Movimiento, SaldoInicial } from "@/domain/types";
 import { mesDe } from "@/domain/cierre";
 
 // Internal stored shape for Movimiento — adds derived mes field for indexing.
 // Not exported; the public API always returns clean Movimiento domain types.
 interface StoredMovimiento extends Movimiento {
   mes: string;
+}
+
+// Composite key for SaldoInicial: `${mes}|${clienteId}`
+type SaldoInicialKey = string;
+
+function saldoKey(mes: string, clienteId: string): SaldoInicialKey {
+  return `${mes}|${clienteId}`;
 }
 
 interface DogwalksDB {
@@ -21,6 +28,10 @@ interface DogwalksDB {
     key: string;
     value: StoredMovimiento;
     indexes: { by_mes: string };
+  };
+  saldosIniciales: {
+    key: SaldoInicialKey;
+    value: SaldoInicial & { pk: SaldoInicialKey };
   };
   meta: {
     key: string;
@@ -62,6 +73,9 @@ export class LocalStore {
         if (!db.objectStoreNames.contains("movimientos")) {
           const movStore = db.createObjectStore("movimientos", { keyPath: "id" });
           movStore.createIndex("by_mes", "mes");
+        }
+        if (!db.objectStoreNames.contains("saldosIniciales")) {
+          db.createObjectStore("saldosIniciales", { keyPath: "pk" });
         }
         if (!db.objectStoreNames.contains("meta")) {
           db.createObjectStore("meta", { keyPath: "key" });
@@ -122,6 +136,22 @@ export class LocalStore {
     return stored.map(stripMes);
   }
 
+  // ── Saldos Iniciales ──────────────────────────────────────────────────────
+
+  async putSaldoInicial(saldo: SaldoInicial): Promise<void> {
+    const pk: SaldoInicialKey = saldoKey(saldo.mes, saldo.clienteId);
+    await this.conn.put("saldosIniciales", { ...saldo, pk });
+  }
+
+  async getSaldosIniciales(): Promise<SaldoInicial[]> {
+    const all = await this.conn.getAll("saldosIniciales");
+    return all.map(({ mes, clienteId, horasIniciales }) => ({
+      mes,
+      clienteId,
+      horasIniciales,
+    }));
+  }
+
   // ── Read cursor ───────────────────────────────────────────────────────────
 
   async getReadCursor(): Promise<string | undefined> {
@@ -131,6 +161,45 @@ export class LocalStore {
 
   async setReadCursor(value: string): Promise<void> {
     await this.conn.put("meta", { key: "readCursor", value });
+  }
+
+  // ── Sync cursor (modifiedTime + lastRow) ──────────────────────────────────
+
+  async getSyncCursor(): Promise<{ modifiedTime: string; lastRow: number } | undefined> {
+    const record = await this.conn.get("meta", "syncCursor");
+    if (!record) return undefined;
+    try {
+      return JSON.parse(record.value) as { modifiedTime: string; lastRow: number };
+    } catch {
+      return undefined;
+    }
+  }
+
+  async setSyncCursor(cursor: { modifiedTime: string; lastRow: number }): Promise<void> {
+    await this.conn.put("meta", { key: "syncCursor", value: JSON.stringify(cursor) });
+  }
+
+  // ── Clientes con link (public snapshot set) ───────────────────────────────
+
+  private async getClientesConLinkSet(): Promise<Set<string>> {
+    const record = await this.conn.get("meta", "clientesConLink");
+    if (!record) return new Set();
+    try {
+      return new Set(JSON.parse(record.value) as string[]);
+    } catch {
+      return new Set();
+    }
+  }
+
+  async getClientesConLink(): Promise<string[]> {
+    const set = await this.getClientesConLinkSet();
+    return [...set];
+  }
+
+  async addClienteConLink(id: string): Promise<void> {
+    const set = await this.getClientesConLinkSet();
+    set.add(id);
+    await this.conn.put("meta", { key: "clientesConLink", value: JSON.stringify([...set]) });
   }
 
   // ── Active walks (localStorage) ───────────────────────────────────────────

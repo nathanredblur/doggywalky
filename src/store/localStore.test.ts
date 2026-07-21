@@ -237,6 +237,71 @@ describe("LocalStore – active walks (localStorage)", () => {
   });
 });
 
+describe("LocalStore – sync cursor", () => {
+  let store: LocalStore;
+
+  beforeEach(async () => {
+    store = new LocalStore(`test-${crypto.randomUUID()}`);
+    await store.open();
+  });
+
+  it("getSyncCursor returns undefined initially", async () => {
+    const cursor = await store.getSyncCursor();
+    expect(cursor).toBeUndefined();
+  });
+
+  it("setSyncCursor / getSyncCursor round trip", async () => {
+    const cursor = { modifiedTime: "2026-07-01T00:00:00Z", lastRow: 5 };
+    await store.setSyncCursor(cursor);
+    const result = await store.getSyncCursor();
+    expect(result).toEqual(cursor);
+  });
+
+  it("setSyncCursor overwrites previous value", async () => {
+    await store.setSyncCursor({ modifiedTime: "2026-07-01T00:00:00Z", lastRow: 3 });
+    await store.setSyncCursor({ modifiedTime: "2026-07-02T00:00:00Z", lastRow: 7 });
+    const result = await store.getSyncCursor();
+    expect(result).toEqual({ modifiedTime: "2026-07-02T00:00:00Z", lastRow: 7 });
+  });
+});
+
+describe("LocalStore – clientesConLink", () => {
+  let store: LocalStore;
+
+  beforeEach(async () => {
+    store = new LocalStore(`test-${crypto.randomUUID()}`);
+    await store.open();
+  });
+
+  it("getClientesConLink returns empty array initially", async () => {
+    const ids = await store.getClientesConLink();
+    expect(ids).toEqual([]);
+  });
+
+  it("addClienteConLink / getClientesConLink round trip", async () => {
+    await store.addClienteConLink("c1");
+    const ids = await store.getClientesConLink();
+    expect(ids).toContain("c1");
+    expect(ids).toHaveLength(1);
+  });
+
+  it("addClienteConLink is idempotent (set semantics)", async () => {
+    await store.addClienteConLink("c1");
+    await store.addClienteConLink("c1");
+    const ids = await store.getClientesConLink();
+    expect(ids).toHaveLength(1);
+  });
+
+  it("addClienteConLink accumulates multiple ids", async () => {
+    await store.addClienteConLink("c1");
+    await store.addClienteConLink("c2");
+    await store.addClienteConLink("c3");
+    const ids = await store.getClientesConLink();
+    expect(ids).toHaveLength(3);
+    expect(ids).toContain("c2");
+  });
+});
+
 describe("LocalStore – persistence across reopen", () => {
   // Both store instances share the same DB name to simulate reopen.
   // The name is fixed per describe-block (not regenerated per test) so both

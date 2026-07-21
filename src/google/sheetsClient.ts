@@ -38,6 +38,12 @@ export interface SheetClient {
 
   /** Return the RFC3339 modifiedTime string of a Drive file. */
   getModifiedTime(fileId: string): Promise<string>;
+
+  /**
+   * Ensure a tab (sheet) with `title` exists in the spreadsheet. If it already
+   * exists this is a no-op; otherwise creates it via batchUpdate.
+   */
+  ensureTab(spreadsheetId: string, title: string): Promise<void>;
 }
 
 // ── Drive list response shape ─────────────────────────────────────────────────
@@ -132,6 +138,24 @@ export function makeSheet(auth: AuthLike): SheetClient {
       const url = `${DRIVE_FILES}/${fileId}?fields=modifiedTime`;
       const data = await http.get<{ modifiedTime: string }>(url, "getModifiedTime");
       return data.modifiedTime;
+    },
+
+    async ensureTab(spreadsheetId, title) {
+      // Fetch the spreadsheet metadata to see which sheets exist.
+      const metaUrl = `${SHEETS_BASE}/${spreadsheetId}?fields=sheets.properties.title`;
+      const meta = await http.get<{ sheets: { properties: { title: string } }[] }>(
+        metaUrl,
+        "ensureTab: get sheets",
+      );
+      const exists = meta.sheets.some((s) => s.properties.title === title);
+      if (exists) return;
+
+      // Create the sheet via batchUpdate.
+      await http.post(
+        `${SHEETS_BASE}/${spreadsheetId}:batchUpdate`,
+        { requests: [{ addSheet: { properties: { title } } }] },
+        "ensureTab: addSheet",
+      );
     },
   };
 }

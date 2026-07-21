@@ -307,6 +307,67 @@ describe("makeSheet — ensureWorkspace (not found → create)", () => {
   });
 });
 
+// ── makeSheet — ensureTab ─────────────────────────────────────────────────────
+
+describe("makeSheet — ensureTab (tab already exists)", () => {
+  let sheet: SheetClient;
+  let fetchMock: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    sheet = makeSheet(fakeAuth());
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("does not call batchUpdate if the tab already exists", async () => {
+    fetchMock.mockResolvedValue(
+      okJson({ sheets: [{ properties: { title: "Movimientos_2026_07" } }] }),
+    );
+
+    await sheet.ensureTab("sid", "Movimientos_2026_07");
+
+    expect(fetchMock).toHaveBeenCalledOnce();
+    const { method, url } = captureCall(fetchMock);
+    expect(method).toBe("GET");
+    expect(url).toContain("?fields=sheets.properties.title");
+  });
+});
+
+describe("makeSheet — ensureTab (tab does not exist)", () => {
+  let sheet: SheetClient;
+  let fetchMock: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    sheet = makeSheet(fakeAuth());
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("calls batchUpdate addSheet when tab is missing", async () => {
+    fetchMock
+      .mockResolvedValueOnce(okJson({ sheets: [{ properties: { title: "Clientes" } }] }))
+      .mockResolvedValueOnce(okJson({ replies: [{}] }));
+
+    await sheet.ensureTab("sid", "Movimientos_2026_07");
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const batchCall = captureCall(fetchMock, 1);
+    expect(batchCall.method).toBe("POST");
+    expect(batchCall.url).toContain(":batchUpdate");
+    expect(batchCall.body).toEqual({
+      requests: [{ addSheet: { properties: { title: "Movimientos_2026_07" } } }],
+    });
+  });
+});
+
 // ── makeSheet — error propagation ─────────────────────────────────────────────
 
 describe("makeSheet — error propagation", () => {

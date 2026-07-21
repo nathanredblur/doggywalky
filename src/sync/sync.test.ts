@@ -1,0 +1,558 @@
+import { describe, it, expect, vi } from "vitest";
+import { createSync, type SyncDeps } from "@/sync/sync";
+import type { SheetClient } from "@/google/sheetsClient";
+import type { DriveShare } from "@/google/driveShare";
+import type { Operacion, Cliente, Mascota, Movimiento, SaldoInicial } from "@/domain/types";
+import { TABS, movimientosTab } from "@/config";
+import {
+  clienteAFila,
+  mascotaAFila,
+  movimientoAFila,
+  saldoInicialAFila,
+} from "@/google/rowMapping";
+
+// ── Helpers ───────────────────────────────────────────────────────────────────
+
+function makeCliente(overrides: Partial<Cliente> = {}): Cliente {
+  return {
+    id: "c1",
+    nombre: "María López",
+    activo: true,
+    creadoEn: "2026-01-01T00:00:00Z",
+    ...overrides,
+  };
+}
+
+function makeMascota(overrides: Partial<Mascota> = {}): Mascota {
+  return {
+    id: "m1",
+    clienteId: "c1",
+    nombre: "Toby",
+    activa: true,
+    creadoEn: "2026-01-01T00:00:00Z",
+    ...overrides,
+  };
+}
+
+function makeMovimiento(overrides: Partial<Movimiento> = {}): Movimiento {
+  return {
+    id: "mov1",
+    fechaHora: "2026-07-15T10:00:00Z",
+    tipo: "horas_agregadas",
+    clienteId: "c1",
+    horas: 2,
+    ...overrides,
+  };
+}
+
+const SS_ID = "spreadsheet-id-1";
+const FOLDER_ID = "folder-id-1";
+const NOW = new Date("2026-07-20T09:00:00Z");
+
+// ── Fake collaborators ────────────────────────────────────────────────────────
+
+function makeFakeDeps(overrides: Partial<SyncDeps> = {}): SyncDeps {
+  const sheets: SheetClient = {
+    ensureWorkspace: vi.fn().mockResolvedValue({ spreadsheetId: SS_ID }),
+    appendRows: vi.fn().mockResolvedValue(undefined),
+    updateRow: vi.fn().mockResolvedValue(undefined),
+    readTab: vi.fn().mockResolvedValue([]),
+    getModifiedTime: vi.fn().mockResolvedValue("2026-07-20T09:00:00Z"),
+    ensureTab: vi.fn().mockResolvedValue(undefined),
+  };
+
+  const drive: DriveShare = {
+    ensureFolder: vi.fn().mockResolvedValue(FOLDER_ID),
+    upsertClientSnapshot: vi.fn().mockResolvedValue({ fileId: "file-1" }),
+    getShareLink: vi.fn().mockResolvedValue("https://example.com/cliente/file-1"),
+  };
+
+  const outbox = {
+    pending: vi.fn().mockResolvedValue([]),
+    markSynced: vi.fn().mockResolvedValue(undefined),
+  };
+
+  const local = {
+    putCliente: vi.fn().mockResolvedValue(undefined),
+    getCliente: vi.fn().mockResolvedValue(undefined),
+    getClientes: vi.fn().mockResolvedValue([]),
+    putMascota: vi.fn().mockResolvedValue(undefined),
+    getMascotas: vi.fn().mockResolvedValue([]),
+    putMovimiento: vi.fn().mockResolvedValue(undefined),
+    getMovimientos: vi.fn().mockResolvedValue([]),
+    getMovimientosPorMes: vi.fn().mockResolvedValue([]),
+    getSyncCursor: vi.fn().mockResolvedValue(undefined),
+    setSyncCursor: vi.fn().mockResolvedValue(undefined),
+    getClientesConLink: vi.fn().mockResolvedValue([]),
+    addClienteConLink: vi.fn().mockResolvedValue(undefined),
+    getSaldosIniciales: vi.fn().mockResolvedValue([]),
+  };
+
+  return {
+    sheets,
+    drive,
+    outbox,
+    local,
+    now: () => NOW,
+    dispositivo: "test-device",
+    ...overrides,
+  };
+}
+
+// ── pushPending ───────────────────────────────────────────────────────────────
+
+describe("pushPending – crear_cliente", () => {
+  it("appends a row to Clientes tab and marks op synced", async () => {
+    const cliente = makeCliente();
+    const op: Operacion = { id: "op1", tipo: "crear_cliente", payload: cliente };
+
+    const deps = makeFakeDeps();
+    (deps.outbox.pending as ReturnType<typeof vi.fn>).mockResolvedValue([op]);
+
+    const sync = createSync(deps);
+    await sync.pushPending();
+
+    expect(deps.sheets.appendRows).toHaveBeenCalledWith(
+      SS_ID,
+      TABS.clientes,
+      [clienteAFila(cliente)],
+    );
+    expect(deps.outbox.markSynced).toHaveBeenCalledWith("op1");
+  });
+});
+
+describe("pushPending – actualizar_cliente", () => {
+  it("reads Clientes tab, finds row by id, updates that row (1-based, +1 for header)", async () => {
+    const cliente = makeCliente({ id: "c2", nombre: "Updated Name" });
+    const op: Operacion = { id: "op2", tipo: "actualizar_cliente", payload: cliente };
+
+    const headerRow = ["id", "nombre", "telefono", "notas", "activo", "creado_en"];
+    const row1 = ["c1", "María", "", "", "TRUE", "2026-01-01T00:00:00Z"];
+    const row2 = ["c2", "Old Name", "", "", "TRUE", "2026-01-01T00:00:00Z"];
+
+    const deps = makeFakeDeps();
+    (deps.outbox.pending as ReturnType<typeof vi.fn>).mockResolvedValue([op]);
+    (deps.sheets.readTab as ReturnType<typeof vi.fn>).mockResolvedValue([headerRow, row1, row2]);
+
+    const sync = createSync(deps);
+    await sync.pushPending();
+
+    // row2 is at index 2 in the array (0-based), which is spreadsheet row 3 (1-based)
+    expect(deps.sheets.updateRow).toHaveBeenCalledWith(
+      SS_ID,
+      TABS.clientes,
+      3,
+      clienteAFila(cliente),
+    );
+    expect(deps.outbox.markSynced).toHaveBeenCalledWith("op2");
+  });
+
+  it("falls back to appendRows if id not found in existing rows", async () => {
+    const cliente = makeCliente({ id: "c-new" });
+    const op: Operacion = { id: "op3", tipo: "actualizar_cliente", payload: cliente };
+
+    const headerRow = ["id", "nombre", "telefono", "notas", "activo", "creado_en"];
+
+    const deps = makeFakeDeps();
+    (deps.outbox.pending as ReturnType<typeof vi.fn>).mockResolvedValue([op]);
+    (deps.sheets.readTab as ReturnType<typeof vi.fn>).mockResolvedValue([headerRow]);
+
+    const sync = createSync(deps);
+    await sync.pushPending();
+
+    expect(deps.sheets.updateRow).not.toHaveBeenCalled();
+    expect(deps.sheets.appendRows).toHaveBeenCalledWith(
+      SS_ID,
+      TABS.clientes,
+      [clienteAFila(cliente)],
+    );
+    expect(deps.outbox.markSynced).toHaveBeenCalledWith("op3");
+  });
+});
+
+describe("pushPending – crear_mascota / actualizar_mascota", () => {
+  it("appends a row to Mascotas tab for crear_mascota", async () => {
+    const mascota = makeMascota();
+    const op: Operacion = { id: "op4", tipo: "crear_mascota", payload: mascota };
+
+    const deps = makeFakeDeps();
+    (deps.outbox.pending as ReturnType<typeof vi.fn>).mockResolvedValue([op]);
+
+    const sync = createSync(deps);
+    await sync.pushPending();
+
+    expect(deps.sheets.appendRows).toHaveBeenCalledWith(
+      SS_ID,
+      TABS.mascotas,
+      [mascotaAFila(mascota)],
+    );
+    expect(deps.outbox.markSynced).toHaveBeenCalledWith("op4");
+  });
+
+  it("reads Mascotas tab and updates row for actualizar_mascota", async () => {
+    const mascota = makeMascota({ id: "m2", nombre: "Rex" });
+    const op: Operacion = { id: "op5", tipo: "actualizar_mascota", payload: mascota };
+
+    const headerRow = ["id", "cliente_id", "nombre", "notas", "activa", "creado_en"];
+    const row1 = ["m1", "c1", "Toby", "", "TRUE", "2026-01-01T00:00:00Z"];
+    const row2 = ["m2", "c1", "Rex-Old", "", "TRUE", "2026-01-01T00:00:00Z"];
+
+    const deps = makeFakeDeps();
+    (deps.outbox.pending as ReturnType<typeof vi.fn>).mockResolvedValue([op]);
+    (deps.sheets.readTab as ReturnType<typeof vi.fn>).mockResolvedValue([headerRow, row1, row2]);
+
+    const sync = createSync(deps);
+    await sync.pushPending();
+
+    expect(deps.sheets.updateRow).toHaveBeenCalledWith(
+      SS_ID,
+      TABS.mascotas,
+      3,
+      mascotaAFila(mascota),
+    );
+    expect(deps.outbox.markSynced).toHaveBeenCalledWith("op5");
+  });
+});
+
+describe("pushPending – agregar_movimiento", () => {
+  it("appends to the correct month tab", async () => {
+    const mov = makeMovimiento({ fechaHora: "2026-07-15T10:00:00Z" });
+    const op: Operacion = { id: "op6", tipo: "agregar_movimiento", payload: mov };
+
+    const deps = makeFakeDeps();
+    (deps.outbox.pending as ReturnType<typeof vi.fn>).mockResolvedValue([op]);
+
+    const sync = createSync(deps);
+    await sync.pushPending();
+
+    const expectedTab = movimientosTab("2026-07");
+    expect(deps.sheets.appendRows).toHaveBeenCalledWith(
+      SS_ID,
+      expectedTab,
+      [movimientoAFila(mov)],
+    );
+    expect(deps.outbox.markSynced).toHaveBeenCalledWith("op6");
+  });
+});
+
+describe("pushPending – actualizar_movimiento", () => {
+  it("reads the month tab, finds row by id, updates it", async () => {
+    const mov = makeMovimiento({ id: "mov2", horas: 3 });
+    const op: Operacion = { id: "op7", tipo: "actualizar_movimiento", payload: mov };
+
+    const tab = movimientosTab("2026-07");
+    const headerRow = ["id", "fecha_hora", "tipo", "cliente_id", "mascota_id", "inicio", "fin", "horas", "detalle", "dispositivo"];
+    const row1 = ["mov1", "2026-07-15T09:00:00Z", "horas_agregadas", "c1", "", "", "", "1", "", ""];
+    const row2 = ["mov2", "2026-07-15T10:00:00Z", "horas_agregadas", "c1", "", "", "", "2", "", ""];
+
+    const deps = makeFakeDeps();
+    (deps.outbox.pending as ReturnType<typeof vi.fn>).mockResolvedValue([op]);
+    (deps.sheets.readTab as ReturnType<typeof vi.fn>)
+      .mockImplementation((_, t) => t === tab ? Promise.resolve([headerRow, row1, row2]) : Promise.resolve([]));
+
+    const sync = createSync(deps);
+    await sync.pushPending();
+
+    expect(deps.sheets.updateRow).toHaveBeenCalledWith(
+      SS_ID,
+      tab,
+      3,
+      movimientoAFila(mov),
+    );
+    expect(deps.outbox.markSynced).toHaveBeenCalledWith("op7");
+  });
+});
+
+describe("pushPending – snapshot regeneration", () => {
+  it("regenerates snapshot after agregar_movimiento only for linked clients", async () => {
+    const mov = makeMovimiento({ clienteId: "c1" });
+    const op: Operacion = { id: "op8", tipo: "agregar_movimiento", payload: mov };
+    const cliente = makeCliente({ id: "c1" });
+
+    const deps = makeFakeDeps();
+    (deps.outbox.pending as ReturnType<typeof vi.fn>).mockResolvedValue([op]);
+    // c1 has a public link, c2 does not
+    (deps.local.getClientesConLink as ReturnType<typeof vi.fn>).mockResolvedValue(["c1"]);
+    (deps.local.getCliente as ReturnType<typeof vi.fn>).mockResolvedValue(cliente);
+    (deps.local.getMovimientosPorMes as ReturnType<typeof vi.fn>).mockResolvedValue([mov]);
+    (deps.local.getSaldosIniciales as ReturnType<typeof vi.fn>).mockResolvedValue([]);
+
+    const sync = createSync(deps);
+    await sync.pushPending();
+
+    expect(deps.drive.upsertClientSnapshot).toHaveBeenCalledWith(
+      "c1",
+      FOLDER_ID,
+      expect.objectContaining({ nombre: "María López" }),
+    );
+  });
+
+  it("does NOT regenerate snapshot for unlinked clients", async () => {
+    const mov = makeMovimiento({ clienteId: "c2" });
+    const op: Operacion = { id: "op9", tipo: "agregar_movimiento", payload: mov };
+
+    const deps = makeFakeDeps();
+    (deps.outbox.pending as ReturnType<typeof vi.fn>).mockResolvedValue([op]);
+    // Only c1 is linked — c2 is not
+    (deps.local.getClientesConLink as ReturnType<typeof vi.fn>).mockResolvedValue(["c1"]);
+
+    const sync = createSync(deps);
+    await sync.pushPending();
+
+    expect(deps.drive.upsertClientSnapshot).not.toHaveBeenCalled();
+  });
+
+  it("regenerates snapshot after actualizar_movimiento for linked client", async () => {
+    const mov = makeMovimiento({ clienteId: "c1" });
+    const op: Operacion = { id: "op10", tipo: "actualizar_movimiento", payload: mov };
+    const cliente = makeCliente({ id: "c1" });
+
+    const tab = movimientosTab("2026-07");
+    const headerRow = ["id", "fecha_hora", "tipo", "cliente_id", "mascota_id", "inicio", "fin", "horas", "detalle", "dispositivo"];
+    const row1 = ["mov1", "2026-07-15T10:00:00Z", "horas_agregadas", "c1", "", "", "", "2", "", ""];
+
+    const deps = makeFakeDeps();
+    (deps.outbox.pending as ReturnType<typeof vi.fn>).mockResolvedValue([op]);
+    (deps.sheets.readTab as ReturnType<typeof vi.fn>)
+      .mockImplementation((_, t) => t === tab ? Promise.resolve([headerRow, row1]) : Promise.resolve([]));
+    (deps.local.getClientesConLink as ReturnType<typeof vi.fn>).mockResolvedValue(["c1"]);
+    (deps.local.getCliente as ReturnType<typeof vi.fn>).mockResolvedValue(cliente);
+    (deps.local.getMovimientosPorMes as ReturnType<typeof vi.fn>).mockResolvedValue([mov]);
+    (deps.local.getSaldosIniciales as ReturnType<typeof vi.fn>).mockResolvedValue([]);
+
+    const sync = createSync(deps);
+    await sync.pushPending();
+
+    expect(deps.drive.upsertClientSnapshot).toHaveBeenCalledWith(
+      "c1",
+      FOLDER_ID,
+      expect.objectContaining({ nombre: "María López" }),
+    );
+  });
+});
+
+describe("pushPending – operations applied in FIFO order", () => {
+  it("processes ops in order and marks each synced", async () => {
+    const c1 = makeCliente({ id: "c1", nombre: "First" });
+    const c2 = makeCliente({ id: "c2", nombre: "Second" });
+
+    const ops: Operacion[] = [
+      { id: "op-a", tipo: "crear_cliente", payload: c1 },
+      { id: "op-b", tipo: "crear_cliente", payload: c2 },
+    ];
+
+    const callOrder: string[] = [];
+
+    const deps = makeFakeDeps();
+    (deps.outbox.pending as ReturnType<typeof vi.fn>).mockResolvedValue(ops);
+    (deps.sheets.appendRows as ReturnType<typeof vi.fn>).mockImplementation((_sid, _tab, rows) => {
+      callOrder.push((rows[0] as string[])[0] as string);
+      return Promise.resolve();
+    });
+
+    const sync = createSync(deps);
+    await sync.pushPending();
+
+    expect(callOrder).toEqual(["c1", "c2"]);
+    expect(deps.outbox.markSynced).toHaveBeenNthCalledWith(1, "op-a");
+    expect(deps.outbox.markSynced).toHaveBeenNthCalledWith(2, "op-b");
+  });
+});
+
+describe("pushPending – network error stops processing", () => {
+  it("stops on first network failure, does not markSynced for failed or remaining ops", async () => {
+    const c1 = makeCliente({ id: "c1" });
+    const c2 = makeCliente({ id: "c2" });
+
+    const ops: Operacion[] = [
+      { id: "op-ok", tipo: "crear_cliente", payload: c1 },
+      { id: "op-fail", tipo: "crear_cliente", payload: c2 },
+      { id: "op-pending", tipo: "crear_cliente", payload: makeCliente({ id: "c3" }) },
+    ];
+
+    const deps = makeFakeDeps();
+    (deps.outbox.pending as ReturnType<typeof vi.fn>).mockResolvedValue(ops);
+    (deps.sheets.appendRows as ReturnType<typeof vi.fn>)
+      .mockResolvedValueOnce(undefined)                     // op-ok succeeds
+      .mockRejectedValueOnce(new Error("Network error"));   // op-fail fails
+
+    const sync = createSync(deps);
+    await expect(sync.pushPending()).rejects.toThrow("Network error");
+
+    // Only op-ok was successfully synced
+    expect(deps.outbox.markSynced).toHaveBeenCalledWith("op-ok");
+    expect(deps.outbox.markSynced).not.toHaveBeenCalledWith("op-fail");
+    expect(deps.outbox.markSynced).not.toHaveBeenCalledWith("op-pending");
+  });
+});
+
+// ── refresh ───────────────────────────────────────────────────────────────────
+
+describe("refresh – unchanged modifiedTime", () => {
+  it("does not call readTab when modifiedTime is unchanged", async () => {
+    const deps = makeFakeDeps();
+    (deps.local.getSyncCursor as ReturnType<typeof vi.fn>).mockResolvedValue({
+      modifiedTime: "2026-07-20T09:00:00Z",
+      lastRow: 2,
+    });
+    (deps.sheets.getModifiedTime as ReturnType<typeof vi.fn>).mockResolvedValue(
+      "2026-07-20T09:00:00Z",
+    );
+
+    const sync = createSync(deps);
+    await sync.refresh();
+
+    expect(deps.sheets.readTab).not.toHaveBeenCalled();
+    expect(deps.local.setSyncCursor).not.toHaveBeenCalled();
+  });
+});
+
+describe("refresh – changed modifiedTime", () => {
+  it("reads Clientes, Mascotas, and new movimiento rows, then advances cursor", async () => {
+    const headerClientes = ["id", "nombre", "telefono", "notas", "activo", "creado_en"];
+    const clienteRow = ["c1", "María", "", "", "TRUE", "2026-01-01T00:00:00Z"];
+
+    const headerMascotas = ["id", "cliente_id", "nombre", "notas", "activa", "creado_en"];
+    const mascotaRow = ["m1", "c1", "Toby", "", "TRUE", "2026-01-01T00:00:00Z"];
+
+    const headerMovs = ["id", "fecha_hora", "tipo", "cliente_id", "mascota_id", "inicio", "fin", "horas", "detalle", "dispositivo"];
+    const movRow1 = ["mov1", "2026-07-15T10:00:00Z", "horas_agregadas", "c1", "", "", "", "2", "", ""];
+    const movRow2 = ["mov2", "2026-07-16T10:00:00Z", "horas_agregadas", "c1", "", "", "", "1", "", ""];
+
+    const deps = makeFakeDeps();
+    // No previous cursor → starts from scratch
+    (deps.local.getSyncCursor as ReturnType<typeof vi.fn>).mockResolvedValue(undefined);
+    (deps.sheets.getModifiedTime as ReturnType<typeof vi.fn>).mockResolvedValue(
+      "2026-07-20T10:00:00Z",
+    );
+
+    const currentMonthTab = movimientosTab("2026-07");
+    (deps.sheets.readTab as ReturnType<typeof vi.fn>).mockImplementation((_sid, tab) => {
+      if (tab === TABS.clientes) return Promise.resolve([headerClientes, clienteRow]);
+      if (tab === TABS.mascotas) return Promise.resolve([headerMascotas, mascotaRow]);
+      if (tab === currentMonthTab) return Promise.resolve([headerMovs, movRow1, movRow2]);
+      return Promise.resolve([]);
+    });
+
+    const sync = createSync(deps);
+    await sync.refresh();
+
+    expect(deps.local.putCliente).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "c1", nombre: "María" }),
+    );
+    expect(deps.local.putMascota).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "m1", nombre: "Toby" }),
+    );
+    expect(deps.local.putMovimiento).toHaveBeenCalledTimes(2);
+    expect(deps.local.setSyncCursor).toHaveBeenCalledWith(
+      expect.objectContaining({ modifiedTime: "2026-07-20T10:00:00Z" }),
+    );
+  });
+
+  it("reads only new movimiento rows beyond lastRow cursor (no duplicates)", async () => {
+    const headerMovs = ["id", "fecha_hora", "tipo", "cliente_id", "mascota_id", "inicio", "fin", "horas", "detalle", "dispositivo"];
+    const movRow1 = ["mov1", "2026-07-15T10:00:00Z", "horas_agregadas", "c1", "", "", "", "2", "", ""];
+    const movRow2 = ["mov2", "2026-07-16T10:00:00Z", "horas_agregadas", "c1", "", "", "", "1", "", ""];
+
+    const currentMonthTab = movimientosTab("2026-07");
+
+    const deps = makeFakeDeps();
+    // lastRow=2 means we've seen header + row1 already (header is row 1, mov1 is row 2)
+    (deps.local.getSyncCursor as ReturnType<typeof vi.fn>).mockResolvedValue({
+      modifiedTime: "2026-07-19T00:00:00Z",
+      lastRow: 2,
+    });
+    (deps.sheets.getModifiedTime as ReturnType<typeof vi.fn>).mockResolvedValue(
+      "2026-07-20T10:00:00Z",
+    );
+    (deps.sheets.readTab as ReturnType<typeof vi.fn>).mockImplementation((_sid, tab) => {
+      if (tab === TABS.clientes) return Promise.resolve([]);
+      if (tab === TABS.mascotas) return Promise.resolve([]);
+      if (tab === currentMonthTab) return Promise.resolve([headerMovs, movRow1, movRow2]);
+      return Promise.resolve([]);
+    });
+
+    const sync = createSync(deps);
+    await sync.refresh();
+
+    // Only movRow2 should be processed (lastRow was 2, so only rows at index > 2)
+    expect(deps.local.putMovimiento).toHaveBeenCalledTimes(1);
+    expect(deps.local.putMovimiento).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "mov2" }),
+    );
+    expect(deps.local.setSyncCursor).toHaveBeenCalledWith(
+      expect.objectContaining({ lastRow: 3, modifiedTime: "2026-07-20T10:00:00Z" }),
+    );
+  });
+});
+
+// ── ensurePeriodo ─────────────────────────────────────────────────────────────
+
+describe("ensurePeriodo – monthly rollover", () => {
+  it("ensures the current month movimientos tab exists", async () => {
+    const deps = makeFakeDeps();
+    (deps.local.getClientes as ReturnType<typeof vi.fn>).mockResolvedValue([
+      makeCliente({ id: "c1" }),
+    ]);
+    (deps.local.getSaldosIniciales as ReturnType<typeof vi.fn>).mockResolvedValue([]);
+    (deps.local.getMovimientos as ReturnType<typeof vi.fn>).mockResolvedValue([]);
+
+    const sync = createSync(deps);
+    await sync.ensurePeriodo();
+
+    const expectedTab = movimientosTab("2026-07");
+    expect(deps.sheets.ensureTab).toHaveBeenCalledWith(SS_ID, expectedTab);
+  });
+
+  it("writes Saldos_Iniciales rows for all clients for the current month", async () => {
+    const cliente1 = makeCliente({ id: "c1" });
+    const cliente2 = makeCliente({ id: "c2", nombre: "Juan" });
+
+    const saldos: SaldoInicial[] = [
+      { mes: "2026-06", clienteId: "c1", horasIniciales: 5 },
+    ];
+    const movimientos: Movimiento[] = [
+      makeMovimiento({ clienteId: "c1", horas: -2, fechaHora: "2026-06-10T10:00:00Z" }),
+    ];
+
+    const deps = makeFakeDeps();
+    (deps.local.getClientes as ReturnType<typeof vi.fn>).mockResolvedValue([cliente1, cliente2]);
+    (deps.local.getSaldosIniciales as ReturnType<typeof vi.fn>).mockResolvedValue(saldos);
+    (deps.local.getMovimientos as ReturnType<typeof vi.fn>).mockResolvedValue(movimientos);
+
+    const sync = createSync(deps);
+    await sync.ensurePeriodo();
+
+    // saldoInicialVigente for c1 at 2026-07 = 5 + (-2) = 3 (from 2026-06 base)
+    // saldoInicialVigente for c2 at 2026-07 = 0 (no saldo inicial)
+    expect(deps.sheets.appendRows).toHaveBeenCalledWith(
+      SS_ID,
+      TABS.saldosIniciales,
+      expect.arrayContaining([
+        saldoInicialAFila({ mes: "2026-07", clienteId: "c1", horasIniciales: 3 }),
+        saldoInicialAFila({ mes: "2026-07", clienteId: "c2", horasIniciales: 0 }),
+      ]),
+    );
+  });
+});
+
+describe("ensurePeriodo – skips if current month already has saldos", () => {
+  it("does not write duplicate saldos when they already exist for this month", async () => {
+    const existingSaldos: SaldoInicial[] = [
+      { mes: "2026-07", clienteId: "c1", horasIniciales: 3 },
+    ];
+
+    const deps = makeFakeDeps();
+    (deps.local.getClientes as ReturnType<typeof vi.fn>).mockResolvedValue([makeCliente()]);
+    (deps.local.getSaldosIniciales as ReturnType<typeof vi.fn>).mockResolvedValue(existingSaldos);
+    (deps.local.getMovimientos as ReturnType<typeof vi.fn>).mockResolvedValue([]);
+
+    const sync = createSync(deps);
+    await sync.ensurePeriodo();
+
+    // Should not write saldos if they already exist for current month
+    const appendCalls = (deps.sheets.appendRows as ReturnType<typeof vi.fn>).mock.calls;
+    const saldoAppends = appendCalls.filter(([, tab]) => tab === TABS.saldosIniciales);
+    expect(saldoAppends).toHaveLength(0);
+  });
+});
