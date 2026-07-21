@@ -43,6 +43,27 @@ function makeTokenClient(token: string, ttlMs: number, now: () => number): Token
   };
 }
 
+// A TokenClient that records the opts each call receives, and can be told to
+// reject when invoked in silent mode (simulating no active Google session).
+function makeRecordingClient(
+  token: string,
+  ttlMs: number,
+  now: () => number,
+  rejectOnSilent = false,
+): { client: TokenClient; calls: Array<{ silent?: boolean } | undefined> } {
+  const calls: Array<{ silent?: boolean } | undefined> = [];
+  const client: TokenClient = {
+    requestToken: async (opts) => {
+      calls.push(opts);
+      if (rejectOnSilent && opts?.silent === true) {
+        throw new Error("no active session");
+      }
+      return { accessToken: token, expiresAt: now() + ttlMs };
+    },
+  };
+  return { client, calls };
+}
+
 // ── getToken caches while valid ───────────────────────────────────────────────
 
 describe("createAuth — getToken", () => {
@@ -151,6 +172,56 @@ describe("createAuth — signIn", () => {
     await auth.signIn();
 
     expect(spy).toHaveBeenCalledTimes(2);
+  });
+});
+
+// ── signInSilently re-acquires token with no consent UI ──────────────────────
+
+describe("createAuth — signInSilently", () => {
+  it("returns true and caches the token on success", async () => {
+    let t = 1_000_000;
+    const now = () => t;
+    const { client, calls } = makeRecordingClient("tok-silent", 3600_000, now);
+    const auth = createAuth(client, now);
+
+    const ok = await auth.signInSilently();
+
+    expect(ok).toBe(true);
+    expect(calls).toEqual([{ silent: true }]);
+    // Subsequent getToken uses the cache — no extra request.
+    const token = await auth.getToken();
+    expect(token).toBe("tok-silent");
+    expect(calls).toHaveLength(1);
+  });
+
+  it("returns false on rejection, caches nothing, and does not fire expiry", async () => {
+    let t = 1_000_000;
+    const now = () => t;
+    const { client, calls } = makeRecordingClient("tok-x", 3600_000, now, true);
+    const auth = createAuth(client, now);
+    const onExpiry = vi.fn();
+    auth.onExpiry(onExpiry);
+
+    const ok = await auth.signInSilently();
+
+    expect(ok).toBe(false);
+    expect(onExpiry).not.toHaveBeenCalled();
+
+    // No cached token → next getToken does a fresh interactive fetch.
+    const token = await auth.getToken();
+    expect(token).toBe("tok-x");
+    expect(calls).toEqual([{ silent: true }, undefined]);
+  });
+
+  it("normal signIn path calls requestToken without silent opts", async () => {
+    let t = 1_000_000;
+    const now = () => t;
+    const { client, calls } = makeRecordingClient("tok-normal", 3600_000, now);
+    const auth = createAuth(client, now);
+
+    await auth.signIn();
+
+    expect(calls).toEqual([undefined]);
   });
 });
 

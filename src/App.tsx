@@ -26,6 +26,10 @@ import type { DriveShare } from "@/google/driveShare";
 import type { Sync } from "@/sync/sync";
 import type { Outbox as OutboxType } from "@/store/outbox";
 
+// Non-sensitive hint that the user signed in before. Never stores the token —
+// only signals that a silent re-auth is worth attempting on load.
+const SIGNED_IN_KEY = "dogwalks:signed_in";
+
 // ── Read persisted tope from localStorage (minutes → hours) ──────────────────
 
 function readTopeHoras(): number {
@@ -240,47 +244,85 @@ function AuthenticatedShell({ singletons, folderId, onSignOut }: AuthenticatedSh
 
 // ── LoginGate — handles the sign-in flow and gates on auth ────────────────────
 
+type AuthStatus = "checking" | "needs-login" | "signed-in";
+
 function LoginGate() {
   const [singletons, setSingletons] = useState<AppSingletons | null>(null);
   const [folderId, setFolderId] = useState<string>("");
-  const [signedIn, setSignedIn] = useState(false);
+  const [authStatus, setAuthStatus] = useState<AuthStatus>("checking");
   const [signInError, setSignInError] = useState<string | null>(null);
   const navigate = useNavigate();
   const initStarted = useRef(false);
 
-  // Initialise IDB and auth object on mount (before the user clicks sign in).
+  // Runs the post-sign-in flow shared by interactive and silent sign-in.
+  const enterApp = useCallback(
+    async (s: AppSingletons): Promise<void> => {
+      const folder = await s.drive.ensureFolder();
+      setFolderId(folder);
+      // ensurePeriodo creates the year spreadsheet, the current month tab,
+      // and writes Saldos_Iniciales — must complete before we enter the app.
+      await s.sync.ensurePeriodo();
+      setAuthStatus("signed-in");
+      navigate("/");
+    },
+    [navigate],
+  );
+
+  // Initialise IDB + auth, then attempt a silent re-auth when the persisted
+  // hint says the user signed in before. Falls back to the login screen.
   useEffect(() => {
     if (initStarted.current) return;
     initStarted.current = true;
-    void initSingletons().then(setSingletons);
-  }, []);
+    void (async () => {
+      const s = await initSingletons();
+      setSingletons(s);
+      if (localStorage.getItem(SIGNED_IN_KEY) !== "1") {
+        setAuthStatus("needs-login");
+        return;
+      }
+      try {
+        if (await s.auth.signInSilently()) {
+          await enterApp(s);
+          return;
+        }
+      } catch {
+        // ensurePeriodo/enterApp failed — fall through to the login screen.
+      }
+      localStorage.removeItem(SIGNED_IN_KEY);
+      setAuthStatus("needs-login");
+    })();
+  }, [enterApp]);
 
   const handleSignIn = useCallback(async (): Promise<void> => {
     if (singletons === null) return;
     setSignInError(null);
     try {
-      const { auth, drive, sync } = singletons;
-
-      await auth.signIn();
-      const folder = await drive.ensureFolder();
-      setFolderId(folder);
-      // ensurePeriodo creates the year spreadsheet, the current month tab,
-      // and writes Saldos_Iniciales — must complete before we enter the app.
-      await sync.ensurePeriodo();
-      setSignedIn(true);
-      navigate("/");
+      await singletons.auth.signIn();
+      localStorage.setItem(SIGNED_IN_KEY, "1");
+      await enterApp(singletons);
     } catch (err) {
       setSignInError(err instanceof Error ? err.message : "Error al iniciar sesión");
     }
-  }, [singletons, navigate]);
+  }, [singletons, enterApp]);
 
   const handleSignOut = useCallback(() => {
-    setSignedIn(false);
+    localStorage.removeItem(SIGNED_IN_KEY);
+    setAuthStatus("needs-login");
     setFolderId("");
     navigate("/");
   }, [navigate]);
 
-  if (!signedIn || singletons === null) {
+  if (authStatus === "checking") {
+    return (
+      <main className="login-screen">
+        <div className="login-screen__card">
+          <p className="login-screen__subtitle">Cargando…</p>
+        </div>
+      </main>
+    );
+  }
+
+  if (authStatus === "needs-login" || singletons === null) {
     return (
       <>
         <LoginScreen onSignIn={() => void handleSignIn()} />

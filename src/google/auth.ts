@@ -1,12 +1,13 @@
 // ── Public interface ──────────────────────────────────────────────────────────
 
 export interface TokenClient {
-  requestToken(): Promise<{ accessToken: string; expiresAt: number }>;
+  requestToken(opts?: { silent?: boolean }): Promise<{ accessToken: string; expiresAt: number }>;
 }
 
 export interface Auth {
   getToken(): Promise<string>;
   signIn(): Promise<void>;
+  signInSilently(): Promise<boolean>;
   signOut(): void;
   onExpiry(cb: () => void): void;
 }
@@ -29,8 +30,8 @@ export function createAuth(
     return now() < cachedExpiresAt - SAFETY_MARGIN_MS;
   }
 
-  async function fetchAndCache(): Promise<string> {
-    const result = await tokenClient.requestToken();
+  async function fetchAndCache(opts?: { silent?: boolean }): Promise<string> {
+    const result = await tokenClient.requestToken(opts);
     cachedToken = result.accessToken;
     cachedExpiresAt = result.expiresAt;
     return cachedToken;
@@ -50,6 +51,19 @@ export function createAuth(
 
     async signIn(): Promise<void> {
       await fetchAndCache();
+    },
+
+    // Re-acquire a token without any consent UI. Succeeds only when the user
+    // still has an active Google session with prior consent. Never throws.
+    async signInSilently(): Promise<boolean> {
+      try {
+        await fetchAndCache({ silent: true });
+        return true;
+      } catch {
+        cachedToken = null;
+        cachedExpiresAt = null;
+        return false;
+      }
     },
 
     signOut(): void {
@@ -74,7 +88,7 @@ declare global {
             client_id: string;
             scope: string;
             callback: (resp: { access_token: string; expires_in: number; error?: string }) => void;
-          }): { requestAccessToken(): void };
+          }): { requestAccessToken(overrideConfig?: { prompt?: string }): void };
         };
       };
     };
@@ -107,7 +121,9 @@ export function waitForGis(timeoutMs = 10_000, intervalMs = 50): Promise<void> {
 
 export function gisTokenClient(clientId: string, scopes: string): TokenClient {
   return {
-    async requestToken(): Promise<{ accessToken: string; expiresAt: number }> {
+    async requestToken(opts?: {
+      silent?: boolean;
+    }): Promise<{ accessToken: string; expiresAt: number }> {
       if (!clientId) {
         throw new Error(
           "Falta VITE_GOOGLE_CLIENT_ID. Crea/edita el archivo .env y reinicia el servidor (pnpm dev).",
@@ -134,7 +150,10 @@ export function gisTokenClient(clientId: string, scopes: string): TokenClient {
             });
           },
         });
-        client.requestAccessToken();
+        // Empty prompt = no consent UI; GIS returns a token only when the user
+        // already has an active session with granted consent, else it errors.
+        if (opts?.silent === true) client.requestAccessToken({ prompt: "" });
+        else client.requestAccessToken();
       });
     },
   };
