@@ -32,7 +32,7 @@ export default function App() {
           <Route path="/clientes/:id" element={<ClienteDetailScreen />} />
           <Route path="/clientes/:id/agregar-horas" element={<AgregarHorasScreen />} />
           <Route path="/balance" element={<BalanceScreen />} />
-          <Route path="/ajustes" element={<AjustesScreen />} />
+          <Route path="/ajustes" element={<AjustesScreen onSignOut={() => console.warn("signOut not wired in this build")} />} />
         </Route>
       </Routes>
     </BrowserRouter>
