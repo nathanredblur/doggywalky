@@ -1,0 +1,278 @@
+import { render, screen, act, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import React from "react";
+import { MemoryRouter } from "react-router-dom";
+import { LocalStore } from "@/store/localStore";
+import { Outbox } from "@/store/outbox";
+import { AppStateProvider } from "@/app/AppState";
+import { PaseosScreen } from "@/ui/PaseosScreen";
+import type { Sync } from "@/sync/sync";
+
+// ── Fake sync ───────────────────────────────────────────────────────────────
+function makeFakeSync(): Sync {
+  return {
+    async refresh() {},
+    async pushPending() {},
+    async ensurePeriodo() {},
+  };
+}
+
+// ── DB counter for isolation ─────────────────────────────────────────────────
+let dbCounter = 0;
+function freshNames() {
+  dbCounter++;
+  return { storeDb: `ps-store-${dbCounter}`, outboxDb: `ps-outbox-${dbCounter}` };
+}
+
+let idCounter = 0;
+function newId() {
+  idCounter++;
+  return `id-${idCounter}`;
+}
+
+async function makeStore() {
+  const { storeDb, outboxDb } = freshNames();
+  const store = new LocalStore(storeDb);
+  await store.open();
+  const outbox = new Outbox(outboxDb);
+  await outbox.open();
+  return { store, outbox };
+}
+
+// Fixed clock: 2025-06-15 10:00 UTC
+const BASE_TIME = new Date("2025-06-15T10:00:00.000Z");
+
+function renderPaseos(
+  store: LocalStore,
+  outbox: Outbox,
+  now: () => Date = () => BASE_TIME,
+) {
+  const sync = makeFakeSync();
+  return render(
+    <MemoryRouter>
+      <AppStateProvider
+        store={store}
+        outbox={outbox}
+        sync={sync}
+        now={now}
+        newId={newId}
+        dispositivo="test"
+      >
+        <PaseosScreen now={now} />
+      </AppStateProvider>
+    </MemoryRouter>,
+  );
+}
+
+beforeEach(() => {
+  idCounter = 0;
+  localStorage.clear();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  localStorage.clear();
+});
+
+// ── Tests ────────────────────────────────────────────────────────────────────
+
+describe("PaseosScreen — dog list", () => {
+  it("renders dogs grouped by their client", async () => {
+    const { store, outbox } = await makeStore();
+
+    // Seed: 1 client with 2 dogs
+    await store.putCliente({ id: "c1", nombre: "Ana", activo: true, creadoEn: BASE_TIME.toISOString() });
+    await store.putMascota({ id: "m1", clienteId: "c1", nombre: "Rex", activa: true, creadoEn: BASE_TIME.toISOString() });
+    await store.putMascota({ id: "m2", clienteId: "c1", nombre: "Luna", activa: true, creadoEn: BASE_TIME.toISOString() });
+
+    renderPaseos(store, outbox);
+    await waitFor(() => expect(screen.getByText("Ana")).toBeInTheDocument());
+
+    expect(screen.getByText("Rex")).toBeInTheDocument();
+    expect(screen.getByText("Luna")).toBeInTheDocument();
+  });
+
+  it("shows an Iniciar button for each dog", async () => {
+    const { store, outbox } = await makeStore();
+    await store.putCliente({ id: "c1", nombre: "Ana", activo: true, creadoEn: BASE_TIME.toISOString() });
+    await store.putMascota({ id: "m1", clienteId: "c1", nombre: "Rex", activa: true, creadoEn: BASE_TIME.toISOString() });
+
+    renderPaseos(store, outbox);
+    await waitFor(() => expect(screen.getByText("Rex")).toBeInTheDocument());
+
+    expect(screen.getByRole("button", { name: /iniciar.*Rex/i })).toBeInTheDocument();
+  });
+});
+
+describe("PaseosScreen — iniciar paseo", () => {
+  it("moves dog to En paseo ahora after clicking Iniciar", async () => {
+    const { store, outbox } = await makeStore();
+    await store.putCliente({ id: "c1", nombre: "Ana", activo: true, creadoEn: BASE_TIME.toISOString() });
+    await store.putMascota({ id: "m1", clienteId: "c1", nombre: "Rex", activa: true, creadoEn: BASE_TIME.toISOString() });
+
+    const user = userEvent.setup();
+    renderPaseos(store, outbox);
+
+    await waitFor(() => expect(screen.getByRole("button", { name: /iniciar.*Rex/i })).toBeInTheDocument());
+    await user.click(screen.getByRole("button", { name: /iniciar.*Rex/i }));
+
+    await waitFor(() =>
+      expect(screen.getByText(/en paseo ahora/i)).toBeInTheDocument(),
+    );
+    expect(screen.getAllByText("Rex").length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("disables Iniciar button for a dog already walking", async () => {
+    const { store, outbox } = await makeStore();
+    await store.putCliente({ id: "c1", nombre: "Ana", activo: true, creadoEn: BASE_TIME.toISOString() });
+    await store.putMascota({ id: "m1", clienteId: "c1", nombre: "Rex", activa: true, creadoEn: BASE_TIME.toISOString() });
+
+    const user = userEvent.setup();
+    renderPaseos(store, outbox);
+
+    await waitFor(() => expect(screen.getByRole("button", { name: /iniciar.*Rex/i })).toBeInTheDocument());
+    await user.click(screen.getByRole("button", { name: /iniciar.*Rex/i }));
+
+    // After starting, the Iniciar button for Rex should be disabled
+    await waitFor(() => {
+      const btn = screen.queryByRole("button", { name: /iniciar.*Rex/i });
+      // Either the button is gone or it is disabled
+      expect(btn === null || btn.hasAttribute("disabled")).toBe(true);
+    });
+  });
+});
+
+describe("PaseosScreen — terminar paseo", () => {
+  it("shows Terminar button and live timer for active walk", async () => {
+    const { store, outbox } = await makeStore();
+    await store.putCliente({ id: "c1", nombre: "Ana", activo: true, creadoEn: BASE_TIME.toISOString() });
+    await store.putMascota({ id: "m1", clienteId: "c1", nombre: "Rex", activa: true, creadoEn: BASE_TIME.toISOString() });
+
+    const user = userEvent.setup();
+    renderPaseos(store, outbox);
+
+    await waitFor(() => screen.getByRole("button", { name: /iniciar.*Rex/i }));
+    await user.click(screen.getByRole("button", { name: /iniciar.*Rex/i }));
+
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /terminar/i })).toBeInTheDocument(),
+    );
+    // Timer should show mm:ss format
+    expect(screen.getByText(/\d{2}:\d{2}/)).toBeInTheDocument();
+  });
+
+  it("opens modal and confirms terminar with edited value", async () => {
+    const { store, outbox } = await makeStore();
+    await store.putCliente({ id: "c1", nombre: "Ana", activo: true, creadoEn: BASE_TIME.toISOString() });
+    await store.putMascota({ id: "m1", clienteId: "c1", nombre: "Rex", activa: true, creadoEn: BASE_TIME.toISOString() });
+
+    // Advance clock 30 min so suggestedConsumo > 0
+    let currentTime = BASE_TIME.getTime();
+    const now = () => new Date(currentTime);
+    const user = userEvent.setup();
+    renderPaseos(store, outbox, now);
+
+    await waitFor(() => screen.getByRole("button", { name: /iniciar.*Rex/i }));
+    await user.click(screen.getByRole("button", { name: /iniciar.*Rex/i }));
+
+    // Advance 30 minutes for the "now" clock used by the modal
+    currentTime += 30 * 60 * 1000;
+
+    await waitFor(() => screen.getByRole("button", { name: /terminar/i }));
+    await user.click(screen.getByRole("button", { name: /terminar/i }));
+
+    // Modal should appear
+    await waitFor(() =>
+      expect(screen.getByRole("dialog")).toBeInTheDocument(),
+    );
+
+    // Edit the consumed value
+    const input = screen.getByRole("spinbutton");
+    await user.clear(input);
+    await user.type(input, "0.75");
+
+    // Confirm
+    await user.click(screen.getByRole("button", { name: /confirmar/i }));
+
+    // Walk should be gone from active
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: /terminar/i })).not.toBeInTheDocument(),
+    );
+
+    // Verify the movimiento was persisted with horas = -0.75
+    const movs = await store.getMovimientos();
+    const paseo = movs.find((m) => m.tipo === "paseo" && m.fin !== undefined);
+    expect(paseo?.horas).toBe(-0.75);
+  });
+
+  it("can cancel the terminar modal without ending the walk", async () => {
+    const { store, outbox } = await makeStore();
+    await store.putCliente({ id: "c1", nombre: "Ana", activo: true, creadoEn: BASE_TIME.toISOString() });
+    await store.putMascota({ id: "m1", clienteId: "c1", nombre: "Rex", activa: true, creadoEn: BASE_TIME.toISOString() });
+
+    const user = userEvent.setup();
+    renderPaseos(store, outbox);
+
+    await waitFor(() => screen.getByRole("button", { name: /iniciar.*Rex/i }));
+    await user.click(screen.getByRole("button", { name: /iniciar.*Rex/i }));
+
+    await waitFor(() => screen.getByRole("button", { name: /terminar/i }));
+    await user.click(screen.getByRole("button", { name: /terminar/i }));
+
+    await waitFor(() => screen.getByRole("dialog"));
+
+    // Cancel
+    await user.click(screen.getByRole("button", { name: /cancelar/i }));
+
+    // Walk should still be active
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /terminar/i })).toBeInTheDocument(),
+    );
+  });
+});
+
+describe("PaseosScreen — timer display", () => {
+  it("shows 00:00 timer for a walk just started with frozen clock", async () => {
+    const { store, outbox } = await makeStore();
+    await store.putCliente({ id: "c1", nombre: "Ana", activo: true, creadoEn: BASE_TIME.toISOString() });
+    await store.putMascota({ id: "m1", clienteId: "c1", nombre: "Rex", activa: true, creadoEn: BASE_TIME.toISOString() });
+
+    const user = userEvent.setup();
+    const now = () => BASE_TIME; // frozen clock — elapsed stays 0
+    renderPaseos(store, outbox, now);
+
+    await waitFor(() => screen.getByRole("button", { name: /iniciar.*Rex/i }));
+    await user.click(screen.getByRole("button", { name: /iniciar.*Rex/i }));
+
+    await waitFor(() => expect(screen.getByText("00:00")).toBeInTheDocument());
+  });
+});
+
+describe("PaseosScreen — empty state", () => {
+  it("shows no active walks section when no walks running", async () => {
+    const { store, outbox } = await makeStore();
+    renderPaseos(store, outbox);
+
+    await act(async () => {});
+    expect(screen.queryByText(/en paseo ahora/i)).not.toBeInTheDocument();
+  });
+
+  it("shows no Iniciar buttons when there are no dogs", async () => {
+    const { store, outbox } = await makeStore();
+    renderPaseos(store, outbox);
+    await act(async () => {});
+    expect(screen.queryByRole("button", { name: /iniciar/i })).not.toBeInTheDocument();
+  });
+
+  it("suppresses inactive dogs from the list", async () => {
+    const { store, outbox } = await makeStore();
+    await store.putCliente({ id: "c1", nombre: "Ana", activo: true, creadoEn: BASE_TIME.toISOString() });
+    await store.putMascota({ id: "m1", clienteId: "c1", nombre: "Inactive", activa: false, creadoEn: BASE_TIME.toISOString() });
+    renderPaseos(store, outbox);
+
+    // Wait for the list to settle (there are no active dogs, so client group won't appear)
+    await act(async () => {});
+    expect(screen.queryByText("Inactive")).not.toBeInTheDocument();
+  });
+});
