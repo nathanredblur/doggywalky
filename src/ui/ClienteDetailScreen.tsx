@@ -1,3 +1,4 @@
+import { type FormEvent, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { useAppState } from "@/app/AppState";
 
@@ -8,7 +9,10 @@ interface ClienteDetailScreenProps {
 export function ClienteDetailScreen({ onShare }: ClienteDetailScreenProps) {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const { clientes, mascotas, movimientosMes, saldoDe, estadoDe } = useAppState();
+  const { clientes, mascotas, movimientosMes, saldoDe, estadoDe, agregarMascota } = useAppState();
+
+  const [showMascotaForm, setShowMascotaForm] = useState(false);
+  const [mascotaNombre, setMascotaNombre] = useState("");
 
   const cliente = clientes.find((c) => c.id === id);
 
@@ -30,6 +34,14 @@ export function ClienteDetailScreen({ onShare }: ClienteDetailScreenProps) {
     if (onShare) {
       await onShare(clienteId);
     }
+  }
+
+  async function handleGuardarMascota(e: FormEvent) {
+    e.preventDefault();
+    if (!mascotaNombre.trim()) return;
+    await agregarMascota({ clienteId, nombre: mascotaNombre.trim(), activa: true });
+    setMascotaNombre("");
+    setShowMascotaForm(false);
   }
 
   return (
@@ -66,6 +78,41 @@ export function ClienteDetailScreen({ onShare }: ClienteDetailScreenProps) {
               <li key={m.id}>{m.nombre}{!m.activa && " (inactiva)"}</li>
             ))}
           </ul>
+        )}
+        {showMascotaForm ? (
+          <form onSubmit={(e) => void handleGuardarMascota(e)} style={{ marginTop: "0.5rem" }}>
+            <div>
+              <label htmlFor="mascota-nombre-detail">Nombre del perro</label>
+              <input
+                id="mascota-nombre-detail"
+                type="text"
+                value={mascotaNombre}
+                onChange={(e) => setMascotaNombre(e.target.value)}
+                autoFocus
+                required
+              />
+            </div>
+            <div style={{ display: "flex", gap: "0.5rem", marginTop: "0.25rem" }}>
+              <button type="submit">Guardar perro</button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMascotaNombre("");
+                  setShowMascotaForm(false);
+                }}
+              >
+                Cancelar
+              </button>
+            </div>
+          </form>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setShowMascotaForm(true)}
+            style={{ marginTop: "0.5rem" }}
+          >
+            Agregar perro
+          </button>
         )}
       </section>
 

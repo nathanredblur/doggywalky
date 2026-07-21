@@ -67,6 +67,7 @@ function renderDetail(
             path="/clientes/:id/agregar-horas"
             element={<div>Agregar horas</div>}
           />
+          <Route path="/clientes/:id/editar" element={<div>Editar cliente</div>} />
         </Routes>
       </AppStateProvider>
     </MemoryRouter>,
@@ -163,5 +164,46 @@ describe("ClienteDetailScreen — actions", () => {
     await user.click(screen.getByRole("button", { name: /agregar horas/i }));
 
     await waitFor(() => expect(screen.getByText("Agregar horas")).toBeInTheDocument());
+  });
+
+  it("Editar button navigates to the edit route", async () => {
+    const { store, outbox } = await makeStore();
+    await store.putCliente({ id: "c1", nombre: "Ana García", activo: true, creadoEn: BASE_TIME.toISOString() });
+
+    const user = userEvent.setup();
+    renderDetail(store, outbox, "c1");
+
+    await waitFor(() => expect(screen.getByText("Ana García")).toBeInTheDocument());
+    await user.click(screen.getByRole("button", { name: /^editar$/i }));
+
+    await waitFor(() => expect(screen.getByText("Editar cliente")).toBeInTheDocument());
+  });
+});
+
+describe("ClienteDetailScreen — agregar perro", () => {
+  it("adds a mascota from the detail view and shows it in the list", async () => {
+    const { store, outbox } = await makeStore();
+    await store.putCliente({ id: "c1", nombre: "Ana García", activo: true, creadoEn: BASE_TIME.toISOString() });
+
+    const user = userEvent.setup();
+    renderDetail(store, outbox, "c1");
+
+    await waitFor(() => expect(screen.getByText("Ana García")).toBeInTheDocument());
+
+    await user.click(screen.getByRole("button", { name: /agregar perro/i }));
+
+    const nameInput = await screen.findByLabelText(/nombre del perro/i);
+    await user.type(nameInput, "Firulais");
+    await user.click(screen.getByRole("button", { name: /guardar perro/i }));
+
+    await waitFor(() => expect(screen.getByText("Firulais")).toBeInTheDocument());
+
+    const mascotas = await store.getMascotas();
+    expect(mascotas).toHaveLength(1);
+    expect(mascotas[0]?.nombre).toBe("Firulais");
+    expect(mascotas[0]?.clienteId).toBe("c1");
+
+    const ops = await outbox.pending();
+    expect(ops.some((o) => o.tipo === "crear_mascota")).toBe(true);
   });
 });

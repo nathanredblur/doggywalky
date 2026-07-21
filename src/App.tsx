@@ -4,6 +4,7 @@ import { AuthLayout } from "@/ui/layout/AuthLayout";
 import { PaseosScreen } from "@/ui/PaseosScreen";
 import { ClientesScreen } from "@/ui/ClientesScreen";
 import { ClienteDetailScreen } from "@/ui/ClienteDetailScreen";
+import { ClienteEditarScreen } from "@/ui/ClienteEditarScreen";
 import { AgregarHorasScreen } from "@/ui/AgregarHorasScreen";
 import { BalanceScreen } from "@/ui/BalanceScreen";
 import { AjustesScreen, TOPE_STORAGE_KEY } from "@/ui/AjustesScreen";
@@ -225,6 +226,7 @@ function AuthenticatedShell({ singletons, folderId, onSignOut }: AuthenticatedSh
             element={<ClienteDetailScreen onShare={handleShare} />}
           />
           <Route path="/clientes/:id/agregar-horas" element={<AgregarHorasScreen />} />
+          <Route path="/clientes/:id/editar" element={<ClienteEditarScreen />} />
           <Route path="/balance" element={<BalanceScreen />} />
           <Route
             path="/ajustes"
