@@ -54,6 +54,8 @@ const NOW = new Date("2026-07-20T09:00:00Z");
 function makeFakeDeps(overrides: Partial<SyncDeps> = {}): SyncDeps {
   const sheets: SheetClient = {
     ensureWorkspace: vi.fn().mockResolvedValue({ spreadsheetId: SS_ID }),
+    // Default: current year already exists → no yearly rollover.
+    findWorkspace: vi.fn().mockResolvedValue(SS_ID),
     appendRows: vi.fn().mockResolvedValue(undefined),
     updateRow: vi.fn().mockResolvedValue(undefined),
     readTab: vi.fn().mockResolvedValue([]),
@@ -562,5 +564,114 @@ describe("ensurePeriodo – skips if current month already has saldos", () => {
     const appendCalls = (deps.sheets.appendRows as ReturnType<typeof vi.fn>).mock.calls;
     const saldoAppends = appendCalls.filter(([, tab]) => tab === TABS.saldosIniciales);
     expect(saldoAppends).toHaveLength(0);
+  });
+});
+
+// ── ensurePeriodo – yearly rollover ───────────────────────────────────────────
+
+const PREV_SS_ID = "prev-spreadsheet-id";
+
+describe("ensurePeriodo – yearly rollover (prior year exists)", () => {
+  it("copies Clientes and Mascotas from the prior year spreadsheet", async () => {
+    const headerClientes = ["id", "nombre", "telefono", "notas", "activo", "creado_en"];
+    const clienteRow = ["c1", "María", "", "", "TRUE", "2025-01-01T00:00:00Z"];
+    const headerMascotas = ["id", "cliente_id", "nombre", "notas", "activa", "creado_en"];
+    const mascotaRow = ["m1", "c1", "Toby", "", "TRUE", "2025-01-01T00:00:00Z"];
+    const headerSaldos = ["mes", "cliente_id", "horas_iniciales"];
+
+    const deps = makeFakeDeps();
+    // Current year (2026) does NOT exist yet; prior year (2025) does.
+    (deps.sheets.findWorkspace as ReturnType<typeof vi.fn>).mockImplementation(
+      (year: number) => Promise.resolve(year === 2026 ? null : PREV_SS_ID),
+    );
+    (deps.sheets.readTab as ReturnType<typeof vi.fn>).mockImplementation(
+      (sid: string, tab: string) => {
+        if (sid === PREV_SS_ID && tab === TABS.clientes)
+          return Promise.resolve([headerClientes, clienteRow]);
+        if (sid === PREV_SS_ID && tab === TABS.mascotas)
+          return Promise.resolve([headerMascotas, mascotaRow]);
+        if (sid === PREV_SS_ID && tab === TABS.saldosIniciales)
+          return Promise.resolve([headerSaldos]);
+        return Promise.resolve([]);
+      },
+    );
+    (deps.local.getClientes as ReturnType<typeof vi.fn>).mockResolvedValue([]);
+    (deps.local.getSaldosIniciales as ReturnType<typeof vi.fn>).mockResolvedValue([]);
+    (deps.local.getMovimientos as ReturnType<typeof vi.fn>).mockResolvedValue([]);
+
+    const sync = createSync(deps);
+    await sync.ensurePeriodo();
+
+    // Clientes copied to the new (current-year) spreadsheet.
+    expect(deps.sheets.appendRows).toHaveBeenCalledWith(
+      SS_ID,
+      TABS.clientes,
+      [clienteRow],
+    );
+    // Mascotas copied to the new spreadsheet.
+    expect(deps.sheets.appendRows).toHaveBeenCalledWith(
+      SS_ID,
+      TABS.mascotas,
+      [mascotaRow],
+    );
+  });
+
+  it("carries closing balances as the first month Saldos_Iniciales", async () => {
+    const headerClientes = ["id", "nombre", "telefono", "notas", "activo", "creado_en"];
+    const clienteRow = ["c1", "María", "", "", "TRUE", "2025-01-01T00:00:00Z"];
+    const headerSaldos = ["mes", "cliente_id", "horas_iniciales"];
+    // Prior year opening for c1 in 2025-11 = 8 hours.
+    const saldoRow = ["2025-11", "c1", "8"];
+
+    const deps = makeFakeDeps();
+    (deps.sheets.findWorkspace as ReturnType<typeof vi.fn>).mockImplementation(
+      (year: number) => Promise.resolve(year === 2026 ? null : PREV_SS_ID),
+    );
+    (deps.sheets.readTab as ReturnType<typeof vi.fn>).mockImplementation(
+      (sid: string, tab: string) => {
+        if (sid === PREV_SS_ID && tab === TABS.clientes)
+          return Promise.resolve([headerClientes, clienteRow]);
+        if (sid === PREV_SS_ID && tab === TABS.mascotas) return Promise.resolve([]);
+        if (sid === PREV_SS_ID && tab === TABS.saldosIniciales)
+          return Promise.resolve([headerSaldos, saldoRow]);
+        return Promise.resolve([]);
+      },
+    );
+    (deps.local.getClientes as ReturnType<typeof vi.fn>).mockResolvedValue([]);
+    (deps.local.getSaldosIniciales as ReturnType<typeof vi.fn>).mockResolvedValue([]);
+    (deps.local.getMovimientos as ReturnType<typeof vi.fn>).mockResolvedValue([]);
+
+    const sync = createSync(deps);
+    await sync.ensurePeriodo();
+
+    // Carried balance for c1 written as 2026-01 opening (8, no intervening movs).
+    expect(deps.sheets.appendRows).toHaveBeenCalledWith(
+      SS_ID,
+      TABS.saldosIniciales,
+      expect.arrayContaining([
+        saldoInicialAFila({ mes: "2026-01", clienteId: "c1", horasIniciales: 8 }),
+      ]),
+    );
+  });
+});
+
+describe("ensurePeriodo – yearly rollover (no prior year)", () => {
+  it("does not copy entities and starts fresh when prior year is missing", async () => {
+    const deps = makeFakeDeps();
+    // Current year does not exist AND prior year does not exist.
+    (deps.sheets.findWorkspace as ReturnType<typeof vi.fn>).mockResolvedValue(null);
+    (deps.local.getClientes as ReturnType<typeof vi.fn>).mockResolvedValue([]);
+    (deps.local.getSaldosIniciales as ReturnType<typeof vi.fn>).mockResolvedValue([]);
+    (deps.local.getMovimientos as ReturnType<typeof vi.fn>).mockResolvedValue([]);
+
+    const sync = createSync(deps);
+    await sync.ensurePeriodo();
+
+    // No prior spreadsheet read for copying.
+    const readCalls = (deps.sheets.readTab as ReturnType<typeof vi.fn>).mock.calls;
+    const priorReads = readCalls.filter(([sid]) => sid !== SS_ID);
+    expect(priorReads).toHaveLength(0);
+    // Month tab still ensured.
+    expect(deps.sheets.ensureTab).toHaveBeenCalledWith(SS_ID, movimientosTab("2026-07"));
   });
 });

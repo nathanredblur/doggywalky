@@ -116,6 +116,58 @@ export function createSync(deps: SyncDeps): Sync {
     return workspacePromise;
   }
 
+  /**
+   * Copy Clientes/Mascotas from the prior year and carry closing balances into
+   * the newly created current-year spreadsheet. Degrades to a no-op when the
+   * prior year's spreadsheet does not exist.
+   */
+  async function rolloverFromPriorYear(
+    currentYear: number,
+    folderId: string,
+    newSpreadsheetId: string,
+  ): Promise<void> {
+    const priorId = await deps.sheets.findWorkspace(currentYear - 1, folderId);
+    if (priorId === null) return; // no prior year — start fresh
+
+    // Copy Clientes and Mascotas rows verbatim (already sheet-shaped).
+    const priorClientes = await deps.sheets.readTab(priorId, TABS.clientes);
+    const clienteData = priorClientes.slice(1).filter((r) => filaACliente(r) !== null);
+    if (clienteData.length > 0) {
+      await deps.sheets.appendRows(newSpreadsheetId, TABS.clientes, clienteData);
+    }
+
+    const priorMascotas = await deps.sheets.readTab(priorId, TABS.mascotas);
+    const mascotaData = priorMascotas.slice(1).filter((r) => filaAMascota(r) !== null);
+    if (mascotaData.length > 0) {
+      await deps.sheets.appendRows(newSpreadsheetId, TABS.mascotas, mascotaData);
+    }
+
+    // Carry closing balances as the first-month opening for the new year.
+    const priorSaldoRows = await deps.sheets.readTab(priorId, TABS.saldosIniciales);
+    const priorSaldos: SaldoInicial[] = [];
+    for (const row of priorSaldoRows.slice(1)) {
+      const s = filaASaldoInicial(row);
+      if (s !== null) priorSaldos.push(s);
+    }
+
+    const primerMes = `${currentYear}-01`;
+    const carried: string[][] = [];
+    for (const row of clienteData) {
+      const cliente = filaACliente(row);
+      if (cliente === null) continue;
+      // Evaluate at the first month of the new year so all prior-year saldo
+      // bases are included; no prior movimientos are re-read (base already
+      // reflects each month's opening), so degrade to the latest known base.
+      const saldo = saldoInicialVigente(cliente.id, priorSaldos, [], primerMes);
+      carried.push(
+        saldoInicialAFila({ mes: primerMes, clienteId: cliente.id, horasIniciales: saldo }),
+      );
+    }
+    if (carried.length > 0) {
+      await deps.sheets.appendRows(newSpreadsheetId, TABS.saldosIniciales, carried);
+    }
+  }
+
   return {
     // ── pushPending ─────────────────────────────────────────────────────────
 
@@ -285,7 +337,18 @@ export function createSync(deps: SyncDeps): Sync {
     // ── ensurePeriodo ───────────────────────────────────────────────────────
 
     async ensurePeriodo() {
-      const { spreadsheetId } = await resolveWorkspace();
+      const folderId = await deps.drive.ensureFolder();
+      const year = deps.now().getUTCFullYear();
+
+      // Detect whether the current year's spreadsheet already existed *before*
+      // ensureWorkspace creates it — a fresh year triggers yearly rollover.
+      const preExisting = await deps.sheets.findWorkspace(year, folderId);
+      const { spreadsheetId } = await deps.sheets.ensureWorkspace(year, folderId);
+
+      if (preExisting === null) {
+        await rolloverFromPriorYear(year, folderId, spreadsheetId);
+      }
+
       const mes = mesDe(deps.now().toISOString());
 
       // Ensure the current month Movimientos tab exists.
