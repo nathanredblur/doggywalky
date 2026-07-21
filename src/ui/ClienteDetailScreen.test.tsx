@@ -327,6 +327,125 @@ describe("ClienteDetailScreen — editar/borrar movimientos", () => {
     });
   });
 
+  it("stores negative horas when editing a paseo (walk is a deduction)", async () => {
+    const { store, outbox } = await makeStore();
+    await store.putCliente({ id: "c1", nombre: "Ana García", activo: true, creadoEn: BASE_TIME.toISOString() });
+    await store.putMovimiento({
+      id: "m1",
+      fechaHora: BASE_TIME.toISOString(),
+      tipo: "paseo",
+      clienteId: "c1",
+      horas: -2,
+      detalle: "Paseo Rex",
+      inicio: BASE_TIME.toISOString(),
+      fin: new Date("2025-06-15T12:00:00.000Z").toISOString(),
+    });
+
+    const user = userEvent.setup();
+    renderDetail(store, outbox, "c1");
+    await waitFor(() => expect(screen.getByText("Ana García")).toBeInTheDocument());
+
+    await user.click(screen.getByRole("button", { name: /^editar movimiento$/i }));
+    const horasInput = await screen.findByLabelText(/horas del movimiento/i);
+    await user.clear(horasInput);
+    await user.type(horasInput, "1");
+    await user.click(screen.getByRole("button", { name: /guardar movimiento/i }));
+
+    await waitFor(async () => {
+      const stored = (await store.getMovimientos()).find((m) => m.id === "m1");
+      expect(stored?.horas).toBe(-1);
+    });
+  });
+
+  it("stores positive horas when editing horas_agregadas even if a minus is typed", async () => {
+    const { store, outbox } = await makeStore();
+    await store.putCliente({ id: "c1", nombre: "Ana García", activo: true, creadoEn: BASE_TIME.toISOString() });
+    await store.putMovimiento({
+      id: "m1",
+      fechaHora: BASE_TIME.toISOString(),
+      tipo: "horas_agregadas",
+      clienteId: "c1",
+      horas: 4,
+      detalle: "Pago",
+    });
+
+    const user = userEvent.setup();
+    renderDetail(store, outbox, "c1");
+    await waitFor(() => expect(screen.getByText("Ana García")).toBeInTheDocument());
+
+    await user.click(screen.getByRole("button", { name: /^editar movimiento$/i }));
+    const horasInput = await screen.findByLabelText(/horas del movimiento/i);
+    await user.clear(horasInput);
+    await user.type(horasInput, "-5");
+    await user.click(screen.getByRole("button", { name: /guardar movimiento/i }));
+
+    await waitFor(async () => {
+      const stored = (await store.getMovimientos()).find((m) => m.id === "m1");
+      expect(stored?.horas).toBe(5);
+    });
+  });
+
+  it("lists movimientos most-recent-first by fechaHora", async () => {
+    const { store, outbox } = await makeStore();
+    await store.putCliente({ id: "c1", nombre: "Ana García", activo: true, creadoEn: BASE_TIME.toISOString() });
+    await store.putMovimiento({
+      id: "m1",
+      fechaHora: "2025-06-10T10:00:00.000Z",
+      tipo: "horas_agregadas",
+      clienteId: "c1",
+      horas: 4,
+      detalle: "Mas antiguo",
+    });
+    await store.putMovimiento({
+      id: "m2",
+      fechaHora: "2025-06-20T10:00:00.000Z",
+      tipo: "horas_agregadas",
+      clienteId: "c1",
+      horas: 4,
+      detalle: "Mas reciente",
+    });
+
+    renderDetail(store, outbox, "c1");
+    await waitFor(() => expect(screen.getByText("Ana García")).toBeInTheDocument());
+
+    const items = screen.getAllByRole("listitem");
+    const reciente = items.findIndex((li) => li.textContent?.includes("Mas reciente"));
+    const antiguo = items.findIndex((li) => li.textContent?.includes("Mas antiguo"));
+    expect(reciente).toBeGreaterThanOrEqual(0);
+    expect(antiguo).toBeGreaterThanOrEqual(0);
+    expect(reciente).toBeLessThan(antiguo);
+  });
+
+  it("hides active (in-progress) paseos and shows finished ones", async () => {
+    const { store, outbox } = await makeStore();
+    await store.putCliente({ id: "c1", nombre: "Ana García", activo: true, creadoEn: BASE_TIME.toISOString() });
+    await store.putMovimiento({
+      id: "m1",
+      fechaHora: BASE_TIME.toISOString(),
+      tipo: "paseo",
+      clienteId: "c1",
+      horas: 0,
+      detalle: "Paseo en curso",
+      inicio: BASE_TIME.toISOString(),
+    });
+    await store.putMovimiento({
+      id: "m2",
+      fechaHora: BASE_TIME.toISOString(),
+      tipo: "paseo",
+      clienteId: "c1",
+      horas: -1,
+      detalle: "Paseo terminado",
+      inicio: BASE_TIME.toISOString(),
+      fin: new Date("2025-06-15T11:00:00.000Z").toISOString(),
+    });
+
+    renderDetail(store, outbox, "c1");
+    await waitFor(() => expect(screen.getByText("Ana García")).toBeInTheDocument());
+
+    expect(screen.getByText(/Paseo terminado/)).toBeInTheDocument();
+    expect(screen.queryByText(/Paseo en curso/)).not.toBeInTheDocument();
+  });
+
   it("soft-deletes a movimiento when Borrar is confirmed", async () => {
     const { store, outbox } = await makeStore();
     await store.putCliente({ id: "c1", nombre: "Ana García", activo: true, creadoEn: BASE_TIME.toISOString() });

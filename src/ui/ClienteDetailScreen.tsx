@@ -1,8 +1,15 @@
 import { type FormEvent, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { useAppState } from "@/app/AppState";
-import type { Mascota } from "@/domain/types";
+import { esPaseoActivo } from "@/domain/paseos";
+import type { Mascota, TipoMovimiento } from "@/domain/types";
 import { MENSAJE_WHATSAPP_DEFECTO, construirEnlaceWhatsApp } from "@/domain/whatsapp";
+
+function normalizarSignoHoras(horas: number, tipo: TipoMovimiento): number {
+  if (tipo === "paseo") return -Math.abs(horas);
+  if (tipo === "horas_agregadas") return Math.abs(horas);
+  return horas;
+}
 
 interface MascotaEditFormProps {
   mascota: Mascota;
@@ -131,9 +138,11 @@ export function ClienteDetailScreen({ onShare }: ClienteDetailScreenProps) {
   const saldo = saldoDe(clienteId);
   const estado = estadoDe(clienteId);
   const mascotasCliente = mascotas.filter((m) => m.clienteId === clienteId);
-  const movimientos = movimientosMes.filter(
-    (m) => m.clienteId === clienteId && m.anulado !== true,
-  );
+  const movimientos = movimientosMes
+    .filter(
+      (m) => m.clienteId === clienteId && m.anulado !== true && !esPaseoActivo(m),
+    )
+    .toSorted((a, b) => b.fechaHora.localeCompare(a.fechaHora));
 
   function iniciarEdicion(movId: string, horas: number, detalle?: string) {
     setEditandoMov(movId);
@@ -141,11 +150,16 @@ export function ClienteDetailScreen({ onShare }: ClienteDetailScreenProps) {
     setEditDetalle(detalle ?? "");
   }
 
-  async function handleGuardarMovimiento(e: FormEvent, movId: string) {
+  async function handleGuardarMovimiento(
+    e: FormEvent,
+    movId: string,
+    tipo: TipoMovimiento,
+  ) {
     e.preventDefault();
     const horas = Number.parseFloat(editHoras);
     if (Number.isNaN(horas)) return;
-    await editarMovimiento(movId, { horas, detalle: editDetalle.trim() });
+    const horasConSigno = normalizarSignoHoras(horas, tipo);
+    await editarMovimiento(movId, { horas: horasConSigno, detalle: editDetalle.trim() });
     setEditandoMov(null);
   }
 
@@ -297,7 +311,7 @@ export function ClienteDetailScreen({ onShare }: ClienteDetailScreenProps) {
                 </small>
                 {editandoMov === mov.id ? (
                   <form
-                    onSubmit={(e) => void handleGuardarMovimiento(e, mov.id)}
+                    onSubmit={(e) => void handleGuardarMovimiento(e, mov.id, mov.tipo)}
                     style={{
                       display: "flex",
                       gap: "0.5rem",
