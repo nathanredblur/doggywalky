@@ -19,13 +19,21 @@ function label(status: SyncStatus, pendingCount?: number): string {
   }
 }
 
+const STATUS_CLASS: Record<SyncStatus, string> = {
+  sincronizado: "bg-surface-strong text-muted",
+  pendiente: "bg-surface-soft text-ink",
+  sin_conexion: "bg-surface-soft text-muted",
+  error: "bg-primary-disabled text-error",
+};
+
 export function SyncIndicator({ status, pendingCount }: SyncIndicatorProps) {
   return (
     <span
       role="status"
       aria-live="polite"
       data-sync-status={status}
-      className={`sync-indicator sync-indicator--${status}`}
+      className={`inline-flex items-center rounded-full px-2.5 py-1 text-[13px]
+        font-medium leading-none ${STATUS_CLASS[status]}`}
     >
       {label(status, pendingCount)}
     </span>

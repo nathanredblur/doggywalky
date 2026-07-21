@@ -1,5 +1,6 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
+import tailwindcss from "@tailwindcss/vite";
 import { VitePWA } from "vite-plugin-pwa";
 import path from "path";
 
@@ -14,6 +15,7 @@ const GOOGLE_ORIGINS = [
 export default defineConfig({
   plugins: [
     react(),
+    tailwindcss(),
     VitePWA({
       registerType: "autoUpdate",
       manifest: {
@@ -21,7 +23,7 @@ export default defineConfig({
         short_name: "DogWalks",
         description: "Registra paseos, clientes y cobros para paseadores de perros",
         display: "standalone",
-        theme_color: "#2563eb",
+        theme_color: "#ff385c",
         background_color: "#ffffff",
         start_url: "/",
         icons: [
