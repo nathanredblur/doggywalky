@@ -12,6 +12,14 @@ dist
 dist-ssr
 *.local
 
+# Local env (keep .env.example tracked)
+.env
+.env.*
+!.env.example
+
+# Playwright MCP scratch artifacts
+.playwright-mcp/
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

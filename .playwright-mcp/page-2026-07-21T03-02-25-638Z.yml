@@ -1,5 +1,0 @@
-- main [ref=e3]:
-  - generic [ref=e4]:
-    - heading "DogWalks" [level=1] [ref=e5]
-    - paragraph [ref=e6]: Registro de paseos y horas
-    - button "Iniciar sesión con Google" [ref=e7] [cursor=pointer]
