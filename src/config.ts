@@ -33,5 +33,6 @@ export const HEADERS = {
     "horas",
     "detalle",
     "dispositivo",
+    "anulado",
   ] as const,
 } as const;

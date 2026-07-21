@@ -102,6 +102,11 @@ export interface AppStateContextValue extends Omit<AppStateData, "todosMovimient
   agregarHoras(clienteId: string, horas: number, nota?: string): Promise<void>;
   iniciarPaseo(mascotaId: string): Promise<void>;
   terminarPaseo(movId: string, consumidoEditable?: number): Promise<void>;
+  editarMovimiento(
+    movId: string,
+    cambios: { horas?: number; detalle?: string },
+  ): Promise<void>;
+  anularMovimiento(movId: string): Promise<void>;
   reconstruirCache(): Promise<void>;
 }
 
@@ -369,6 +374,43 @@ export function AppStateProvider({
     [store, outbox, newId, now, topeHoras, state.todosMovimientos],
   );
 
+  const editarMovimiento = useCallback(
+    async (
+      movId: string,
+      cambios: { horas?: number; detalle?: string },
+    ): Promise<void> => {
+      const movimiento = state.todosMovimientos.find((m) => m.id === movId);
+      if (!movimiento) {
+        throw new Error(`Movimiento ${movId} no encontrado.`);
+      }
+      const updated: Movimiento = {
+        ...movimiento,
+        ...(cambios.horas !== undefined && { horas: cambios.horas }),
+        ...(cambios.detalle !== undefined && { detalle: cambios.detalle }),
+      };
+      await store.putMovimiento(updated);
+      const op: Operacion = { id: newId(), tipo: "actualizar_movimiento", payload: updated };
+      await outbox.enqueue(op);
+      dispatch({ type: "UPDATE_MOVIMIENTO", movimiento: updated });
+    },
+    [store, outbox, newId, state.todosMovimientos],
+  );
+
+  const anularMovimiento = useCallback(
+    async (movId: string): Promise<void> => {
+      const movimiento = state.todosMovimientos.find((m) => m.id === movId);
+      if (!movimiento) {
+        throw new Error(`Movimiento ${movId} no encontrado.`);
+      }
+      const updated: Movimiento = { ...movimiento, anulado: true };
+      await store.putMovimiento(updated);
+      const op: Operacion = { id: newId(), tipo: "actualizar_movimiento", payload: updated };
+      await outbox.enqueue(op);
+      dispatch({ type: "UPDATE_MOVIMIENTO", movimiento: updated });
+    },
+    [store, outbox, newId, state.todosMovimientos],
+  );
+
   const reconstruirCache = useCallback(async (): Promise<void> => {
     await sync.rebuildFromSheet();
     await reloadState();
@@ -389,6 +431,8 @@ export function AppStateProvider({
     agregarHoras,
     iniciarPaseo,
     terminarPaseo,
+    editarMovimiento,
+    anularMovimiento,
     reconstruirCache,
   };
 

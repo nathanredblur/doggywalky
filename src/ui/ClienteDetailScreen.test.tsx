@@ -270,6 +270,117 @@ describe("ClienteDetailScreen — actions", () => {
   });
 });
 
+describe("ClienteDetailScreen — editar/borrar movimientos", () => {
+  it("hides anulado movimientos from the list", async () => {
+    const { store, outbox } = await makeStore();
+    await store.putCliente({ id: "c1", nombre: "Ana García", activo: true, creadoEn: BASE_TIME.toISOString() });
+    await store.putMovimiento({
+      id: "m1",
+      fechaHora: BASE_TIME.toISOString(),
+      tipo: "horas_agregadas",
+      clienteId: "c1",
+      horas: 4,
+      detalle: "Activo visible",
+    });
+    await store.putMovimiento({
+      id: "m2",
+      fechaHora: BASE_TIME.toISOString(),
+      tipo: "horas_agregadas",
+      clienteId: "c1",
+      horas: 9,
+      detalle: "Ya borrado",
+      anulado: true,
+    });
+
+    renderDetail(store, outbox, "c1");
+    await waitFor(() => expect(screen.getByText("Ana García")).toBeInTheDocument());
+
+    expect(screen.getByText(/Activo visible/)).toBeInTheDocument();
+    expect(screen.queryByText(/Ya borrado/)).not.toBeInTheDocument();
+  });
+
+  it("edits a movimiento's horas via the inline form", async () => {
+    const { store, outbox } = await makeStore();
+    await store.putCliente({ id: "c1", nombre: "Ana García", activo: true, creadoEn: BASE_TIME.toISOString() });
+    await store.putMovimiento({
+      id: "m1",
+      fechaHora: BASE_TIME.toISOString(),
+      tipo: "horas_agregadas",
+      clienteId: "c1",
+      horas: 4,
+      detalle: "Pago",
+    });
+
+    const user = userEvent.setup();
+    renderDetail(store, outbox, "c1");
+    await waitFor(() => expect(screen.getByText("Ana García")).toBeInTheDocument());
+
+    await user.click(screen.getByRole("button", { name: /^editar movimiento$/i }));
+    const horasInput = await screen.findByLabelText(/horas del movimiento/i);
+    await user.clear(horasInput);
+    await user.type(horasInput, "7");
+    await user.click(screen.getByRole("button", { name: /guardar movimiento/i }));
+
+    await waitFor(async () => {
+      const stored = (await store.getMovimientos()).find((m) => m.id === "m1");
+      expect(stored?.horas).toBe(7);
+    });
+  });
+
+  it("soft-deletes a movimiento when Borrar is confirmed", async () => {
+    const { store, outbox } = await makeStore();
+    await store.putCliente({ id: "c1", nombre: "Ana García", activo: true, creadoEn: BASE_TIME.toISOString() });
+    await store.putMovimiento({
+      id: "m1",
+      fechaHora: BASE_TIME.toISOString(),
+      tipo: "horas_agregadas",
+      clienteId: "c1",
+      horas: 4,
+      detalle: "Pago",
+    });
+
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
+    const user = userEvent.setup();
+    renderDetail(store, outbox, "c1");
+    await waitFor(() => expect(screen.getByText("Ana García")).toBeInTheDocument());
+
+    await user.click(screen.getByRole("button", { name: /borrar movimiento/i }));
+
+    await waitFor(async () => {
+      const stored = (await store.getMovimientos()).find((m) => m.id === "m1");
+      expect(stored?.anulado).toBe(true);
+    });
+    await waitFor(() => expect(screen.queryByText(/Pago/)).not.toBeInTheDocument());
+
+    confirmSpy.mockRestore();
+  });
+
+  it("does not delete when Borrar is cancelled", async () => {
+    const { store, outbox } = await makeStore();
+    await store.putCliente({ id: "c1", nombre: "Ana García", activo: true, creadoEn: BASE_TIME.toISOString() });
+    await store.putMovimiento({
+      id: "m1",
+      fechaHora: BASE_TIME.toISOString(),
+      tipo: "horas_agregadas",
+      clienteId: "c1",
+      horas: 4,
+      detalle: "Pago",
+    });
+
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(false);
+    const user = userEvent.setup();
+    renderDetail(store, outbox, "c1");
+    await waitFor(() => expect(screen.getByText("Ana García")).toBeInTheDocument());
+
+    await user.click(screen.getByRole("button", { name: /borrar movimiento/i }));
+
+    const stored = (await store.getMovimientos()).find((m) => m.id === "m1");
+    expect(stored?.anulado).toBeUndefined();
+
+    confirmSpy.mockRestore();
+  });
+});
+
 describe("ClienteDetailScreen — agregar perro", () => {
   it("adds a mascota from the detail view and shows it in the list", async () => {
     const { store, outbox } = await makeStore();

@@ -102,6 +102,7 @@ describe("ClienteEditarScreen — save", () => {
 
     const input = screen.getByLabelText(/nombre/i);
     await user.clear(input);
+    await waitFor(() => expect(input).toHaveValue(""));
     await user.type(input, "Ana Rodríguez");
     await user.click(screen.getByRole("button", { name: /guardar/i }));
 

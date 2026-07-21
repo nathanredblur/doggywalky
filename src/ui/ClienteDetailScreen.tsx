@@ -25,11 +25,23 @@ async function copyToClipboard(link: string): Promise<boolean> {
 export function ClienteDetailScreen({ onShare }: ClienteDetailScreenProps) {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const { clientes, mascotas, movimientosMes, saldoDe, estadoDe, agregarMascota } = useAppState();
+  const {
+    clientes,
+    mascotas,
+    movimientosMes,
+    saldoDe,
+    estadoDe,
+    agregarMascota,
+    editarMovimiento,
+    anularMovimiento,
+  } = useAppState();
 
   const [showMascotaForm, setShowMascotaForm] = useState(false);
   const [mascotaNombre, setMascotaNombre] = useState("");
   const [share, setShare] = useState<ShareState>({ status: "idle" });
+  const [editandoMov, setEditandoMov] = useState<string | null>(null);
+  const [editHoras, setEditHoras] = useState("");
+  const [editDetalle, setEditDetalle] = useState("");
 
   const cliente = clientes.find((c) => c.id === id);
 
@@ -45,7 +57,28 @@ export function ClienteDetailScreen({ onShare }: ClienteDetailScreenProps) {
   const saldo = saldoDe(clienteId);
   const estado = estadoDe(clienteId);
   const mascotasCliente = mascotas.filter((m) => m.clienteId === clienteId);
-  const movimientos = movimientosMes.filter((m) => m.clienteId === clienteId);
+  const movimientos = movimientosMes.filter(
+    (m) => m.clienteId === clienteId && m.anulado !== true,
+  );
+
+  function iniciarEdicion(movId: string, horas: number, detalle?: string) {
+    setEditandoMov(movId);
+    setEditHoras(String(horas));
+    setEditDetalle(detalle ?? "");
+  }
+
+  async function handleGuardarMovimiento(e: FormEvent, movId: string) {
+    e.preventDefault();
+    const horas = Number.parseFloat(editHoras);
+    if (Number.isNaN(horas)) return;
+    await editarMovimiento(movId, { horas, detalle: editDetalle.trim() });
+    setEditandoMov(null);
+  }
+
+  async function handleBorrarMovimiento(movId: string) {
+    if (!window.confirm("¿Borrar este movimiento?")) return;
+    await anularMovimiento(movId);
+  }
 
   async function handleShare() {
     if (!onShare) return;
@@ -163,6 +196,50 @@ export function ClienteDetailScreen({ onShare }: ClienteDetailScreenProps) {
                 <small style={{ color: "#666" }}>
                   {new Date(mov.fechaHora).toLocaleDateString("es-AR")}
                 </small>
+                {editandoMov === mov.id ? (
+                  <form
+                    onSubmit={(e) => void handleGuardarMovimiento(e, mov.id)}
+                    style={{ display: "flex", gap: "0.5rem", marginTop: "0.25rem", flexWrap: "wrap" }}
+                  >
+                    <label>
+                      Horas del movimiento
+                      <input
+                        type="number"
+                        step="0.1"
+                        value={editHoras}
+                        onChange={(e) => setEditHoras(e.target.value)}
+                      />
+                    </label>
+                    <label>
+                      Detalle
+                      <input
+                        type="text"
+                        value={editDetalle}
+                        onChange={(e) => setEditDetalle(e.target.value)}
+                      />
+                    </label>
+                    <button type="submit">Guardar movimiento</button>
+                    <button type="button" onClick={() => setEditandoMov(null)}>
+                      Cancelar
+                    </button>
+                  </form>
+                ) : (
+                  <span style={{ marginLeft: "0.5rem" }}>
+                    <button
+                      type="button"
+                      onClick={() => iniciarEdicion(mov.id, mov.horas, mov.detalle)}
+                    >
+                      Editar movimiento
+                    </button>
+                    {" "}
+                    <button
+                      type="button"
+                      onClick={() => void handleBorrarMovimiento(mov.id)}
+                    >
+                      Borrar movimiento
+                    </button>
+                  </span>
+                )}
               </li>
             ))}
           </ul>

@@ -22,7 +22,10 @@ export function saldoCliente(
   horasIniciales: number,
   movimientos: Movimiento[],
 ): number {
-  return movimientos.reduce((acc, m) => acc + m.horas, horasIniciales);
+  return movimientos.reduce(
+    (acc, m) => (m.anulado === true ? acc : acc + m.horas),
+    horasIniciales,
+  );
 }
 
 export function estadoCuenta(saldo: number): EstadoCuenta {
@@ -38,6 +41,7 @@ export function construirSnapshot(
   ahora: ISODateTime,
 ): SnapshotCliente {
   const recientes = movimientosRecientes
+    .filter((m) => m.anulado !== true)
     .toSorted((a, b) => b.fechaHora.localeCompare(a.fechaHora))
     .slice(0, MAX_RECIENTES);
 

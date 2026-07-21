@@ -358,6 +358,75 @@ describe("terminarPaseo", () => {
   });
 });
 
+describe("editarMovimiento", () => {
+  it("updates horas and detalle, persists to store + outbox", async () => {
+    const now = nowFixed;
+    const { captured, deps } = await setup({ ...(await makeCollab(now)) });
+    await act(async () => {
+      await captured().agregarCliente({ nombre: "Ana", activo: true });
+    });
+    const clienteId = captured().clientes[0]!.id;
+    await act(async () => {
+      await captured().agregarHoras(clienteId, 2, "prepago");
+    });
+    const movId = captured().movimientosMes[0]!.id;
+
+    await act(async () => {
+      await captured().editarMovimiento(movId, { horas: 5, detalle: "corregido" });
+    });
+
+    const m = captured().movimientosMes.find((x: Movimiento) => x.id === movId)!;
+    expect(m.horas).toBe(5);
+    expect(m.detalle).toBe("corregido");
+
+    const stored = (await deps.store.getMovimientos()).find((x) => x.id === movId)!;
+    expect(stored.horas).toBe(5);
+    expect(stored.detalle).toBe("corregido");
+
+    const ops = await deps.outbox.pending();
+    expect(ops.some((o) => o.tipo === "actualizar_movimiento")).toBe(true);
+  });
+
+  it("throws when the movimiento does not exist", async () => {
+    const { captured } = await setup({ ...(await makeCollab(nowFixed)) });
+    await expect(
+      act(async () => {
+        await captured().editarMovimiento("nope", { horas: 1 });
+      }),
+    ).rejects.toThrow();
+  });
+});
+
+describe("anularMovimiento", () => {
+  it("marks the movimiento anulado and excludes it from saldo", async () => {
+    const now = nowFixed;
+    const { captured, deps } = await setup({ ...(await makeCollab(now)) });
+    await act(async () => {
+      await captured().agregarCliente({ nombre: "Ana", activo: true });
+    });
+    const clienteId = captured().clientes[0]!.id;
+    await act(async () => {
+      await captured().agregarHoras(clienteId, 4);
+    });
+    const movId = captured().movimientosMes[0]!.id;
+    expect(captured().saldoDe(clienteId)).toBe(4);
+
+    await act(async () => {
+      await captured().anularMovimiento(movId);
+    });
+
+    const m = captured().movimientosMes.find((x: Movimiento) => x.id === movId)!;
+    expect(m.anulado).toBe(true);
+    expect(captured().saldoDe(clienteId)).toBe(0);
+
+    const stored = (await deps.store.getMovimientos()).find((x) => x.id === movId)!;
+    expect(stored.anulado).toBe(true);
+
+    const ops = await deps.outbox.pending();
+    expect(ops.some((o) => o.tipo === "actualizar_movimiento")).toBe(true);
+  });
+});
+
 describe("saldoDe / estadoDe", () => {
   it("returns correct saldo after adding horas", async () => {
     const now = nowFixed;

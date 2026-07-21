@@ -62,6 +62,19 @@ describe("saldoCliente", () => {
     const movs: Movimiento[] = [mov({ tipo: "ajuste", horas: 2 })];
     expect(saldoCliente(3, movs)).toBe(5);
   });
+
+  it("excluye movimientos anulados de la suma", () => {
+    const movs: Movimiento[] = [
+      mov({ tipo: "horas_agregadas", horas: 30 }),
+      mov({ tipo: "paseo", horas: -1, anulado: true }),
+    ];
+    expect(saldoCliente(0, movs)).toBe(30);
+  });
+
+  it("anulado=false se suma normalmente", () => {
+    const movs: Movimiento[] = [mov({ tipo: "paseo", horas: -2, anulado: false })];
+    expect(saldoCliente(5, movs)).toBe(3);
+  });
 });
 
 describe("estadoCuenta", () => {
@@ -122,5 +135,24 @@ describe("construirSnapshot", () => {
     const ahora = "2026-07-20T12:00:00Z";
     const snapshot = construirSnapshot(cliente, 0, [], ahora);
     expect(snapshot.nombre).toBe("Ana García");
+  });
+
+  it("excluye movimientos anulados de movimientosRecientes", () => {
+    const activo = mov({
+      tipo: "horas_agregadas",
+      horas: 1,
+      fechaHora: "2026-07-10T10:00:00Z",
+    });
+    const anulado = mov({
+      tipo: "paseo",
+      horas: -1,
+      anulado: true,
+      fechaHora: "2026-07-11T10:00:00Z",
+    });
+    const ahora = "2026-07-20T12:00:00Z";
+    const snapshot = construirSnapshot(cliente, 1, [activo, anulado], ahora);
+
+    expect(snapshot.movimientosRecientes).toHaveLength(1);
+    expect(snapshot.movimientosRecientes[0]?.id).toBe(activo.id);
   });
 });

@@ -32,6 +32,7 @@ export interface Movimiento {
   horas: number;
   detalle?: string;
   dispositivo?: string;
+  anulado?: boolean;
 }
 
 export interface SaldoInicial {

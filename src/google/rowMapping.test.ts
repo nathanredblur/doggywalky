@@ -260,6 +260,90 @@ describe("Movimiento row mapping — ajuste", () => {
   });
 });
 
+describe("Movimiento row mapping — anulado", () => {
+  const anulado: Movimiento = {
+    id: "mv4",
+    fechaHora: "2026-07-12T10:00:00Z",
+    tipo: "paseo",
+    clienteId: "c1",
+    mascotaId: "m1",
+    inicio: "2026-07-12T10:00:00Z",
+    fin: "2026-07-12T11:00:00Z",
+    horas: -1,
+    dispositivo: "iphone",
+    anulado: true,
+  };
+
+  it("round-trips an anulado movimiento", () => {
+    expect(filaAMovimiento(movimientoAFila(anulado))).toEqual(anulado);
+  });
+
+  it("serializes anulado=true as TRUE in the 11th column", () => {
+    expect(movimientoAFila(anulado)[10]).toBe("TRUE");
+  });
+
+  it("serializes anulado=false/absent as FALSE in the 11th column", () => {
+    const activo: Movimiento = {
+      id: "mv5",
+      fechaHora: "2026-07-01T10:00:00Z",
+      tipo: "horas_agregadas",
+      clienteId: "c1",
+      horas: 5,
+    };
+    expect(movimientoAFila(activo)[10]).toBe("FALSE");
+  });
+
+  it("does not set anulado key for an active movimiento", () => {
+    const activo: Movimiento = {
+      id: "mv5",
+      fechaHora: "2026-07-01T10:00:00Z",
+      tipo: "horas_agregadas",
+      clienteId: "c1",
+      horas: 5,
+    };
+    const result = filaAMovimiento(movimientoAFila(activo));
+    expect(result).not.toBeNull();
+    expect("anulado" in result!).toBe(false);
+  });
+
+  it("parses an old 10-column row as anulado=false (no key set)", () => {
+    const oldRow = [
+      "mv1",
+      "2026-07-01T10:00:00Z",
+      "horas_agregadas",
+      "c1",
+      "",
+      "",
+      "",
+      "5",
+      "",
+      "",
+    ];
+    const result = filaAMovimiento(oldRow);
+    expect(result).not.toBeNull();
+    expect("anulado" in result!).toBe(false);
+  });
+
+  it("treats an empty 11th column as anulado=false", () => {
+    const row = [
+      "mv1",
+      "2026-07-01T10:00:00Z",
+      "horas_agregadas",
+      "c1",
+      "",
+      "",
+      "",
+      "5",
+      "",
+      "",
+      "",
+    ];
+    const result = filaAMovimiento(row);
+    expect(result).not.toBeNull();
+    expect("anulado" in result!).toBe(false);
+  });
+});
+
 describe("Movimiento row mapping — invalid rows", () => {
   it("returns null for empty row", () => {
     expect(filaAMovimiento([])).toBeNull();

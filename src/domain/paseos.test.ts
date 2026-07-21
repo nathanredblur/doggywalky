@@ -30,6 +30,11 @@ describe("esPaseoActivo", () => {
     const m = mov({ tipo: "horas_agregadas", inicio: "2026-07-01T10:00:00Z" });
     expect(esPaseoActivo(m)).toBe(false);
   });
+
+  it("paseo anulado => no activo", () => {
+    const m = mov({ tipo: "paseo", inicio: "2026-07-01T10:00:00Z", anulado: true });
+    expect(esPaseoActivo(m)).toBe(false);
+  });
 });
 
 describe("paseosActivos", () => {

@@ -1,6 +1,7 @@
 import type { Movimiento } from "@/domain/types";
 
 export function esPaseoActivo(m: Movimiento): boolean {
+  if (m.anulado === true) return false;
   return m.tipo === "paseo" && !!m.inicio && !m.fin;
 }
 

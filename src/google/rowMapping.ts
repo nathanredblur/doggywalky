@@ -109,7 +109,7 @@ export function filaASaldoInicial(row: string[]): SaldoInicial | null {
 }
 
 // ── Movimiento ────────────────────────────────────────────────────────────────
-// Columns: id | fecha_hora | tipo | cliente_id | mascota_id | inicio | fin | horas | detalle | dispositivo
+// Columns: id | fecha_hora | tipo | cliente_id | mascota_id | inicio | fin | horas | detalle | dispositivo | anulado
 
 const TIPOS_VALIDOS = new Set<TipoMovimiento>(["horas_agregadas", "paseo", "ajuste"]);
 
@@ -129,6 +129,7 @@ export function movimientoAFila(m: Movimiento): string[] {
     String(m.horas),
     m.detalle ?? "",
     m.dispositivo ?? "",
+    serializeBool(m.anulado ?? false),
   ];
 }
 
@@ -155,6 +156,8 @@ export function filaAMovimiento(row: string[]): Movimiento | null {
   if (detalleVal !== undefined) result.detalle = detalleVal;
   const dispositivoVal = opt(dispositivoStr);
   if (dispositivoVal !== undefined) result.dispositivo = dispositivoVal;
+
+  if (parseBool(row[10] ?? "") === true) result.anulado = true;
 
   return result;
 }
