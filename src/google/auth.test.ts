@@ -1,0 +1,261 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import type { TokenClient } from "@/google/auth";
+import { createAuth } from "@/google/auth";
+
+// ── Helpers ───────────────────────────────────────────────────────────────────
+
+function makeTokenClient(token: string, ttlMs: number, now: () => number): TokenClient {
+  return {
+    requestToken: async () => ({
+      accessToken: token,
+      expiresAt: now() + ttlMs,
+    }),
+  };
+}
+
+// ── getToken caches while valid ───────────────────────────────────────────────
+
+describe("createAuth — getToken", () => {
+  it("calls requestToken on first invocation", async () => {
+    let t = 1_000_000;
+    const now = () => t;
+    const client = makeTokenClient("tok1", 3600_000, now);
+    const spy = vi.spyOn(client, "requestToken");
+    const auth = createAuth(client, now);
+
+    const token = await auth.getToken();
+    expect(token).toBe("tok1");
+    expect(spy).toHaveBeenCalledOnce();
+  });
+
+  it("returns cached token on second call within validity window", async () => {
+    let t = 1_000_000;
+    const now = () => t;
+    const client = makeTokenClient("tok2", 3600_000, now);
+    const spy = vi.spyOn(client, "requestToken");
+    const auth = createAuth(client, now);
+
+    await auth.getToken();
+    await auth.getToken();
+
+    expect(spy).toHaveBeenCalledOnce();
+  });
+
+  it("re-requests token after expiry", async () => {
+    let t = 1_000_000;
+    const now = () => t;
+    const client = makeTokenClient("tok3", 5_000, now);
+    const spy = vi.spyOn(client, "requestToken");
+    const auth = createAuth(client, now);
+
+    await auth.getToken();
+
+    // Advance past expiry (5s TTL + 60s safety margin + 1ms)
+    t += 65_001;
+    await auth.getToken();
+
+    expect(spy).toHaveBeenCalledTimes(2);
+  });
+
+  it("does NOT re-request if token is within safety margin", async () => {
+    let t = 1_000_000;
+    const now = () => t;
+    // TTL of 65s — token will expire, but safety margin is 60s so it's still considered valid at t+4_999
+    const client = makeTokenClient("tok4", 65_000, now);
+    const spy = vi.spyOn(client, "requestToken");
+    const auth = createAuth(client, now);
+
+    await auth.getToken();
+
+    // Advance 4s — token has 61s left, still above 60s safety margin
+    t += 4_000;
+    await auth.getToken();
+
+    expect(spy).toHaveBeenCalledOnce();
+  });
+
+  it("re-requests when token has exactly expired (within safety margin)", async () => {
+    let t = 1_000_000;
+    const now = () => t;
+    // Very short TTL: token expires in 30s, less than 60s safety margin
+    const client = makeTokenClient("tok5", 30_000, now);
+    const spy = vi.spyOn(client, "requestToken");
+    const auth = createAuth(client, now);
+
+    await auth.getToken();
+
+    // Advance 1ms — token has 29.999s left, but that's < 60s safety → stale
+    t += 1;
+    await auth.getToken();
+
+    expect(spy).toHaveBeenCalledTimes(2);
+  });
+});
+
+// ── signIn forces a fresh token request ──────────────────────────────────────
+
+describe("createAuth — signIn", () => {
+  it("calls requestToken and caches the token", async () => {
+    let t = 1_000_000;
+    const now = () => t;
+    const client = makeTokenClient("tok-sign-in", 3600_000, now);
+    const spy = vi.spyOn(client, "requestToken");
+    const auth = createAuth(client, now);
+
+    await auth.signIn();
+
+    expect(spy).toHaveBeenCalledOnce();
+    // Subsequent getToken should use the cache (no second request)
+    await auth.getToken();
+    expect(spy).toHaveBeenCalledOnce();
+  });
+
+  it("forces a new token even when a valid token is cached", async () => {
+    let t = 1_000_000;
+    const now = () => t;
+    const client = makeTokenClient("tok-force", 3600_000, now);
+    const spy = vi.spyOn(client, "requestToken");
+    const auth = createAuth(client, now);
+
+    await auth.getToken();
+    await auth.signIn();
+
+    expect(spy).toHaveBeenCalledTimes(2);
+  });
+});
+
+// ── signOut clears cached token ───────────────────────────────────────────────
+
+describe("createAuth — signOut", () => {
+  it("clears the cache so getToken requests a fresh token", async () => {
+    let t = 1_000_000;
+    const now = () => t;
+    const client = makeTokenClient("tok-out", 3600_000, now);
+    const spy = vi.spyOn(client, "requestToken");
+    const auth = createAuth(client, now);
+
+    await auth.getToken();
+    auth.signOut();
+    await auth.getToken();
+
+    expect(spy).toHaveBeenCalledTimes(2);
+  });
+});
+
+// ── onExpiry callback fires when token is found expired ──────────────────────
+
+describe("createAuth — onExpiry", () => {
+  it("fires the callback when getToken detects an expired cached token", async () => {
+    let t = 1_000_000;
+    const now = () => t;
+    const client = makeTokenClient("tok-expiry", 30_000, now);
+    const auth = createAuth(client, now);
+    const onExpiry = vi.fn();
+
+    auth.onExpiry(onExpiry);
+    await auth.getToken(); // caches token, not yet expired
+
+    // Advance past both TTL and safety margin
+    t += 100_000;
+    await auth.getToken(); // detects expiry → should fire callback before re-requesting
+
+    expect(onExpiry).toHaveBeenCalledOnce();
+  });
+
+  it("does not fire when token is still valid", async () => {
+    let t = 1_000_000;
+    const now = () => t;
+    const client = makeTokenClient("tok-nofire", 3600_000, now);
+    const auth = createAuth(client, now);
+    const onExpiry = vi.fn();
+
+    auth.onExpiry(onExpiry);
+    await auth.getToken();
+    t += 100;
+    await auth.getToken();
+
+    expect(onExpiry).not.toHaveBeenCalled();
+  });
+
+  it("does not fire when no token cached yet (first call)", async () => {
+    let t = 1_000_000;
+    const now = () => t;
+    const client = makeTokenClient("tok-first", 3600_000, now);
+    const auth = createAuth(client, now);
+    const onExpiry = vi.fn();
+
+    auth.onExpiry(onExpiry);
+    await auth.getToken();
+
+    expect(onExpiry).not.toHaveBeenCalled();
+  });
+
+  it("replaces previous callback when called twice", async () => {
+    let t = 1_000_000;
+    const now = () => t;
+    const client = makeTokenClient("tok-replace", 30_000, now);
+    const auth = createAuth(client, now);
+    const first = vi.fn();
+    const second = vi.fn();
+
+    auth.onExpiry(first);
+    auth.onExpiry(second);
+
+    await auth.getToken();
+    t += 100_000;
+    await auth.getToken();
+
+    expect(first).not.toHaveBeenCalled();
+    expect(second).toHaveBeenCalledOnce();
+  });
+});
+
+// ── Multiple independent auth instances don't share state ────────────────────
+
+describe("createAuth — isolation", () => {
+  it("two instances maintain independent caches", async () => {
+    let t = 1_000_000;
+    const now = () => t;
+
+    const clientA = makeTokenClient("tokA", 3600_000, now);
+    const clientB = makeTokenClient("tokB", 3600_000, now);
+    const spyA = vi.spyOn(clientA, "requestToken");
+    const spyB = vi.spyOn(clientB, "requestToken");
+
+    const authA = createAuth(clientA, now);
+    const authB = createAuth(clientB, now);
+
+    await authA.getToken();
+    authA.signOut();
+
+    await authA.getToken(); // re-requests for A
+    await authB.getToken(); // first request for B
+
+    expect(spyA).toHaveBeenCalledTimes(2);
+    expect(spyB).toHaveBeenCalledOnce();
+  });
+});
+
+// ── beforeEach guard for test isolation ──────────────────────────────────────
+
+describe("createAuth — no shared state between tests", () => {
+  let callCount = 0;
+
+  beforeEach(() => {
+    callCount = 0;
+  });
+
+  it("fresh instance each time", async () => {
+    const fixedNow = 1_000_000;
+    const now = () => fixedNow;
+    const client: TokenClient = {
+      requestToken: async () => {
+        callCount++;
+        return { accessToken: "t", expiresAt: fixedNow + 3600_000 };
+      },
+    };
+    const auth = createAuth(client, now);
+    await auth.getToken();
+    expect(callCount).toBe(1);
+  });
+});
