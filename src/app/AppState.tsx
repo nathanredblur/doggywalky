@@ -98,6 +98,7 @@ export interface AppStateContextValue extends Omit<AppStateData, "todosMovimient
   editarCliente(cliente: Cliente): Promise<void>;
   agregarMascota(datos: Omit<Mascota, "id" | "creadoEn">): Promise<void>;
   editarMascota(mascota: Mascota): Promise<void>;
+  topeHoras: number;
   agregarHoras(clienteId: string, horas: number, nota?: string): Promise<void>;
   iniciarPaseo(mascotaId: string): Promise<void>;
   terminarPaseo(movId: string, consumidoEditable?: number): Promise<void>;
@@ -374,6 +375,7 @@ export function AppStateProvider({
     movimientosMes,
     saldoDe,
     estadoDe,
+    topeHoras,
     agregarCliente,
     editarCliente,
     agregarMascota,

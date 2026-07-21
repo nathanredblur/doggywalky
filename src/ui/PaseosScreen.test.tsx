@@ -46,8 +46,10 @@ function renderPaseos(
   store: LocalStore,
   outbox: Outbox,
   now: () => Date = () => BASE_TIME,
+  topeHoras?: number,
 ) {
   const sync = makeFakeSync();
+  const topeProps = topeHoras !== undefined ? { topeHoras } : {};
   return render(
     <MemoryRouter>
       <AppStateProvider
@@ -57,6 +59,7 @@ function renderPaseos(
         now={now}
         newId={newId}
         dispositivo="test"
+        {...topeProps}
       >
         <PaseosScreen now={now} />
       </AppStateProvider>
@@ -318,5 +321,43 @@ describe("PaseosScreen — reload-mid-walk recovery", () => {
     expect(screen.getAllByText("Rex").length).toBeGreaterThanOrEqual(1);
     // Terminar button proves the walk is shown as in-progress
     expect(screen.getByRole("button", { name: /terminar/i })).toBeInTheDocument();
+  });
+});
+
+describe("PaseosScreen — tope de paseo", () => {
+  it("caps the suggested hours at topeHoras when opening Terminar modal", async () => {
+    const { store, outbox } = await makeStore();
+    await store.putCliente({
+      id: "c1",
+      nombre: "Ana",
+      activo: true,
+      creadoEn: BASE_TIME.toISOString(),
+    });
+    await store.putMascota({
+      id: "m1",
+      clienteId: "c1",
+      nombre: "Rex",
+      activa: true,
+      creadoEn: BASE_TIME.toISOString(),
+    });
+
+    let currentTime = BASE_TIME.getTime();
+    const now = () => new Date(currentTime);
+    const user = userEvent.setup();
+    renderPaseos(store, outbox, now, 0.5);
+
+    await waitFor(() => screen.getByRole("button", { name: /iniciar.*Rex/i }));
+    await user.click(screen.getByRole("button", { name: /iniciar.*Rex/i }));
+
+    // Advance 40 minutes — raw consumption would be 40/60 ≈ 0.67h, but tope is 0.5h
+    currentTime += 40 * 60 * 1000;
+
+    await waitFor(() => screen.getByRole("button", { name: /terminar/i }));
+    await user.click(screen.getByRole("button", { name: /terminar/i }));
+
+    await waitFor(() => expect(screen.getByRole("dialog")).toBeInTheDocument());
+
+    const input = screen.getByRole("spinbutton");
+    expect(input).toHaveValue(0.5);
   });
 });

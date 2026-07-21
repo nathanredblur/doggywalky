@@ -28,7 +28,7 @@ function formatElapsed(ms: number): string {
 }
 
 export function PaseosScreen({ now = () => new Date() }: PaseosScreenProps) {
-  const { clientes, mascotas, movimientosMes, iniciarPaseo, terminarPaseo } = useAppState();
+  const { clientes, mascotas, movimientosMes, iniciarPaseo, terminarPaseo, topeHoras } = useAppState();
   const [tick, setTick] = useState(0);
   const nowRef = useRef(now);
   nowRef.current = now;
@@ -61,7 +61,7 @@ export function PaseosScreen({ now = () => new Date() }: PaseosScreenProps) {
 
   function handleOpenTerminar(movId: string, inicio: string, mascotaNombre: string) {
     const nowDate = nowRef.current();
-    const suggestedHoras = consumoPaseo(inicio, nowDate.toISOString());
+    const suggestedHoras = consumoPaseo(inicio, nowDate.toISOString(), topeHoras);
     setEditedHoras(String(Math.round(suggestedHoras * 100) / 100));
     setModal({ movId, inicio, mascotaNombre, suggestedHoras });
   }
