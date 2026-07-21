@@ -8,8 +8,8 @@ type State =
   | { status: "ok"; snapshot: SnapshotCliente }
   | { status: "error"; message: string };
 
-function driveMediaUrl(fileId: string): string {
-  return `https://www.googleapis.com/drive/v3/files/${fileId}?alt=media`;
+function driveMediaUrl(fileId: string, apiKey: string): string {
+  return `https://www.googleapis.com/drive/v3/files/${fileId}?alt=media&key=${apiKey}`;
 }
 
 function movimientoDescripcion(mov: MovimientoReciente): string {
@@ -58,11 +58,22 @@ export function ClientePublicoScreen() {
       return;
     }
 
+    // Public Drive downloads require an API key even for anyone-readable files.
+    const apiKey = import.meta.env["VITE_GOOGLE_API_KEY"] as string | undefined;
+    if (!apiKey) {
+      setState({
+        status: "error",
+        message: "Falta configurar la API key de Google (VITE_GOOGLE_API_KEY).",
+      });
+      return;
+    }
+
+    const url = driveMediaUrl(fileId, apiKey);
     let cancelled = false;
 
     async function fetchSnapshot() {
       try {
-        const res = await fetch(driveMediaUrl(fileId!));
+        const res = await fetch(url);
         if (cancelled) return;
 
         if (res.status === 404) {

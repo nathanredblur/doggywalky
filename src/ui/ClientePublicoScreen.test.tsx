@@ -44,6 +44,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
 });
 
 describe("ClientePublicoScreen — success", () => {
@@ -144,8 +145,23 @@ describe("ClientePublicoScreen — success", () => {
     await waitFor(() => expect(screen.getByText("Ana García")).toBeInTheDocument());
 
     expect(fetchSpy).toHaveBeenCalledWith(
-      "https://www.googleapis.com/drive/v3/files/file-xyz-123?alt=media",
+      "https://www.googleapis.com/drive/v3/files/file-xyz-123?alt=media&key=test-api-key",
     );
+  });
+});
+
+describe("ClientePublicoScreen — missing API key", () => {
+  it("shows a config error and does not fetch when the API key is absent", async () => {
+    vi.stubEnv("VITE_GOOGLE_API_KEY", "");
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+
+    renderPublico("file-abc");
+
+    await waitFor(() => expect(screen.getByRole("alert")).toBeInTheDocument());
+    expect(screen.getByRole("alert")).toHaveTextContent(/api key/i);
+    expect(fetchSpy).not.toHaveBeenCalled();
+
+    vi.unstubAllEnvs();
   });
 });
 

@@ -21,7 +21,13 @@ Copia `.env.example` a `.env` (o crea `.env` manualmente):
 
 ```env
 VITE_GOOGLE_CLIENT_ID=tu-client-id.apps.googleusercontent.com
+VITE_GOOGLE_API_KEY=tu-api-key
 ```
+
+- `VITE_GOOGLE_CLIENT_ID`: OAuth para que la paseadora inicie sesión (ver §3).
+- `VITE_GOOGLE_API_KEY`: API key de Drive para que el **link público del cliente**
+  (`/cliente/:fileId`) pueda leer el snapshot sin sesión (ver §5). Sin ella, el link
+  falla con *"The request is missing a valid API key."*
 
 El archivo `.env` está en `.gitignore` — nunca subas credenciales al repositorio.
 
@@ -72,6 +78,27 @@ Copia el **ID de cliente** (termina en `.apps.googleusercontent.com`) y crea `.e
 ```env
 VITE_GOOGLE_CLIENT_ID=12345678-abcdefg.apps.googleusercontent.com
 ```
+
+### 5. Crear una API key para el link público del cliente
+
+El link público del cliente (`/cliente/:fileId`) lee el snapshot desde Google Drive
+**sin sesión**, y Drive exige una API key para descargar archivos públicos. Sin ella el
+link falla con *"The request is missing a valid API key."*
+
+1. Ve a **APIs y servicios → Credenciales → Crear credenciales → Clave de API**
+2. Restringe la clave (recomendado):
+   - **Restricciones de aplicación → Sitios web (HTTP referrers)**: agrega
+     `http://localhost:5173/*` y `https://tu-dominio.pages.dev/*`
+   - **Restricciones de API**: limita a **Google Drive API**
+3. Copia la clave a `.env`:
+
+```env
+VITE_GOOGLE_API_KEY=AIza...
+```
+
+> La clave viaja en el bundle del cliente (es inevitable para una PWA sin backend); por
+> eso se restringe por referrer y a la Drive API. Solo lee archivos marcados como públicos
+> por la propia app (`anyone: reader`).
 
 ### Alcance (scope) utilizado
 
