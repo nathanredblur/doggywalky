@@ -482,3 +482,62 @@ describe("ClienteDetailScreen — editar perro", () => {
     await waitFor(() => expect(screen.queryByText(/\(inactiva\)/)).not.toBeInTheDocument());
   });
 });
+
+describe("ClienteDetailScreen — WhatsApp", () => {
+  it("muestra el botón de WhatsApp con el enlace correcto (número completo)", async () => {
+    const { store, outbox } = await makeStore();
+    await store.putCliente({
+      id: "c1",
+      nombre: "Ana García",
+      telefono: "+57 300 123 4567",
+      activo: true,
+      creadoEn: BASE_TIME.toISOString(),
+    });
+
+    renderDetail(store, outbox, "c1");
+
+    const link = await screen.findByRole("button", { name: /whatsapp/i });
+    expect(link).toHaveAttribute(
+      "href",
+      expect.stringContaining("https://wa.me/573001234567?text="),
+    );
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(
+      screen.queryByText(/código de país \+57/i),
+    ).not.toBeInTheDocument();
+  });
+
+  it("muestra aviso cuando el número está incompleto (local)", async () => {
+    const { store, outbox } = await makeStore();
+    await store.putCliente({
+      id: "c1",
+      nombre: "Ana García",
+      telefono: "300 123 4567",
+      activo: true,
+      creadoEn: BASE_TIME.toISOString(),
+    });
+
+    renderDetail(store, outbox, "c1");
+
+    await screen.findByRole("button", { name: /whatsapp/i });
+    expect(screen.getByText(/código de país \+57/i)).toBeInTheDocument();
+  });
+
+  it("muestra sugerencia de agregar teléfono cuando no hay número", async () => {
+    const { store, outbox } = await makeStore();
+    await store.putCliente({
+      id: "c1",
+      nombre: "Ana García",
+      activo: true,
+      creadoEn: BASE_TIME.toISOString(),
+    });
+
+    renderDetail(store, outbox, "c1");
+
+    await screen.findByText("Ana García");
+    expect(screen.getByText(/sin teléfono/i)).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /whatsapp/i }),
+    ).not.toBeInTheDocument();
+  });
+});

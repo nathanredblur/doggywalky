@@ -146,6 +146,24 @@ describe("ClienteEditarScreen — cancel", () => {
   });
 });
 
+describe("ClienteEditarScreen — teléfono placeholder", () => {
+  it("muestra el placeholder con el formato esperado", async () => {
+    const { store, outbox } = await makeStore();
+    await store.putCliente({
+      id: "c1",
+      nombre: "Ana García",
+      activo: true,
+      creadoEn: BASE_TIME.toISOString(),
+    });
+
+    renderEditar(store, outbox, "c1");
+
+    await waitFor(() =>
+      expect(screen.getByPlaceholderText("+57 300 123 4567")).toBeInTheDocument(),
+    );
+  });
+});
+
 describe("ClienteEditarScreen — unknown client", () => {
   it("shows not-found message for unknown id", async () => {
     const { store, outbox } = await makeStore();

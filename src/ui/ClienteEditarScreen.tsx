@@ -79,6 +79,7 @@ export function ClienteEditarScreen() {
             type="text"
             value={telefono}
             onChange={(e) => setTelefono(e.target.value)}
+            placeholder="+57 300 123 4567"
           />
         </div>
         <div>

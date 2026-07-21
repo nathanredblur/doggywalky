@@ -2,6 +2,7 @@ import { type FormEvent, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { useAppState } from "@/app/AppState";
 import type { Mascota } from "@/domain/types";
+import { MENSAJE_WHATSAPP_DEFECTO, construirEnlaceWhatsApp } from "@/domain/whatsapp";
 
 interface MascotaEditFormProps {
   mascota: Mascota;
@@ -123,6 +124,10 @@ export function ClienteDetailScreen({ onShare }: ClienteDetailScreenProps) {
   }
 
   const clienteId = cliente.id;
+  const telefono = cliente.telefono?.trim() ?? "";
+  const enlaceWhatsApp = telefono
+    ? construirEnlaceWhatsApp(telefono, MENSAJE_WHATSAPP_DEFECTO)
+    : null;
   const saldo = saldoDe(clienteId);
   const estado = estadoDe(clienteId);
   const mascotasCliente = mascotas.filter((m) => m.clienteId === clienteId);
@@ -353,6 +358,34 @@ export function ClienteDetailScreen({ onShare }: ClienteDetailScreenProps) {
           >
             Agregar horas
           </button>
+          {enlaceWhatsApp ? (
+            <a
+              href={enlaceWhatsApp.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              role="button"
+              style={{
+                display: "block",
+                textAlign: "center",
+                padding: "0.5rem",
+                border: "1px solid #25d366",
+                borderRadius: "4px",
+                color: "#075e54",
+                textDecoration: "none",
+              }}
+            >
+              WhatsApp
+            </a>
+          ) : (
+            <p style={{ margin: 0, padding: "0.5rem", color: "#a60", fontSize: "0.9rem" }}>
+              Sin teléfono. Usa el botón Editar para agregar uno y habilitar WhatsApp.
+            </p>
+          )}
+          {enlaceWhatsApp?.incompleto && (
+            <p style={{ margin: 0, color: "#a60", fontSize: "0.9rem" }}>
+              El número parece incompleto. Agrega el código de país +57 (Colombia).
+            </p>
+          )}
           <button
             type="button"
             onClick={() => void handleShare()}
