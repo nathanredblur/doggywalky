@@ -152,30 +152,19 @@ export class LocalStore {
     }));
   }
 
-  // ── Read cursor ───────────────────────────────────────────────────────────
+  // ── Sync cursor (modifiedTime + mes + lastRow) ────────────────────────────
 
-  async getReadCursor(): Promise<string | undefined> {
-    const record = await this.conn.get("meta", "readCursor");
-    return record?.value;
-  }
-
-  async setReadCursor(value: string): Promise<void> {
-    await this.conn.put("meta", { key: "readCursor", value });
-  }
-
-  // ── Sync cursor (modifiedTime + lastRow) ──────────────────────────────────
-
-  async getSyncCursor(): Promise<{ modifiedTime: string; lastRow: number } | undefined> {
+  async getSyncCursor(): Promise<{ modifiedTime: string; mes: string; lastRow: number } | undefined> {
     const record = await this.conn.get("meta", "syncCursor");
     if (!record) return undefined;
     try {
-      return JSON.parse(record.value) as { modifiedTime: string; lastRow: number };
+      return JSON.parse(record.value) as { modifiedTime: string; mes: string; lastRow: number };
     } catch {
       return undefined;
     }
   }
 
-  async setSyncCursor(cursor: { modifiedTime: string; lastRow: number }): Promise<void> {
+  async setSyncCursor(cursor: { modifiedTime: string; mes: string; lastRow: number }): Promise<void> {
     await this.conn.put("meta", { key: "syncCursor", value: JSON.stringify(cursor) });
   }
 

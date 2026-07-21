@@ -152,33 +152,6 @@ describe("LocalStore – movimientos", () => {
   });
 });
 
-describe("LocalStore – read cursor", () => {
-  let store: LocalStore;
-
-  beforeEach(async () => {
-    store = new LocalStore(`test-${crypto.randomUUID()}`);
-    await store.open();
-  });
-
-  it("getReadCursor returns undefined initially", async () => {
-    const cursor = await store.getReadCursor();
-    expect(cursor).toBeUndefined();
-  });
-
-  it("setReadCursor / getReadCursor round trip", async () => {
-    await store.setReadCursor("token-abc");
-    const cursor = await store.getReadCursor();
-    expect(cursor).toBe("token-abc");
-  });
-
-  it("setReadCursor overwrites previous value", async () => {
-    await store.setReadCursor("first");
-    await store.setReadCursor("second");
-    const cursor = await store.getReadCursor();
-    expect(cursor).toBe("second");
-  });
-});
-
 describe("LocalStore – active walks (localStorage)", () => {
   let store: LocalStore;
 
@@ -250,18 +223,18 @@ describe("LocalStore – sync cursor", () => {
     expect(cursor).toBeUndefined();
   });
 
-  it("setSyncCursor / getSyncCursor round trip", async () => {
-    const cursor = { modifiedTime: "2026-07-01T00:00:00Z", lastRow: 5 };
+  it("setSyncCursor / getSyncCursor round trip with mes field", async () => {
+    const cursor = { modifiedTime: "2026-07-01T00:00:00Z", mes: "2026-07", lastRow: 5 };
     await store.setSyncCursor(cursor);
     const result = await store.getSyncCursor();
     expect(result).toEqual(cursor);
   });
 
-  it("setSyncCursor overwrites previous value", async () => {
-    await store.setSyncCursor({ modifiedTime: "2026-07-01T00:00:00Z", lastRow: 3 });
-    await store.setSyncCursor({ modifiedTime: "2026-07-02T00:00:00Z", lastRow: 7 });
+  it("setSyncCursor overwrites previous value, preserving mes", async () => {
+    await store.setSyncCursor({ modifiedTime: "2026-07-01T00:00:00Z", mes: "2026-07", lastRow: 3 });
+    await store.setSyncCursor({ modifiedTime: "2026-08-01T00:00:00Z", mes: "2026-08", lastRow: 1 });
     const result = await store.getSyncCursor();
-    expect(result).toEqual({ modifiedTime: "2026-07-02T00:00:00Z", lastRow: 7 });
+    expect(result).toEqual({ modifiedTime: "2026-08-01T00:00:00Z", mes: "2026-08", lastRow: 1 });
   });
 });
 
@@ -318,7 +291,6 @@ describe("LocalStore – persistence across reopen", () => {
     await store1.putCliente(c);
     await store1.putMascota(mascota);
     await store1.putMovimiento(movimiento);
-    await store1.setReadCursor("my-cursor");
 
     // Second instance — same DB name, should see the data
     const store2 = new LocalStore(DB);
@@ -333,9 +305,6 @@ describe("LocalStore – persistence across reopen", () => {
     const foundMovimientos = await store2.getMovimientos();
     expect(foundMovimientos).toHaveLength(1);
     expect(foundMovimientos[0]?.id).toBe(movimiento.id);
-
-    const cursor = await store2.getReadCursor();
-    expect(cursor).toBe("my-cursor");
   });
 
   it("movimientosPorMes index persists across reopen", async () => {
