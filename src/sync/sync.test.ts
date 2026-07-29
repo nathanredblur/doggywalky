@@ -72,6 +72,7 @@ function makeFakeDeps(overrides: Partial<SyncDeps> = {}): SyncDeps {
   const outbox = {
     pending: vi.fn().mockResolvedValue([]),
     markSynced: vi.fn().mockResolvedValue(undefined),
+    clear: vi.fn().mockResolvedValue(undefined),
   };
 
   const local = {
@@ -94,6 +95,7 @@ function makeFakeDeps(overrides: Partial<SyncDeps> = {}): SyncDeps {
     clearMovimientos: vi.fn().mockResolvedValue(undefined),
     clearSaldosIniciales: vi.fn().mockResolvedValue(undefined),
     clearSyncCursor: vi.fn().mockResolvedValue(undefined),
+    clearActiveWalks: vi.fn(),
   };
 
   return {

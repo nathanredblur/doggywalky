@@ -49,6 +49,7 @@ export interface SyncLocal {
   clearMovimientos: () => Promise<void>;
   clearSaldosIniciales: () => Promise<void>;
   clearSyncCursor: () => Promise<void>;
+  clearActiveWalks: () => void;
 }
 
 export interface SyncDeps {

@@ -233,4 +233,8 @@ export class LocalStore {
     const walks = this.getActiveWalks().filter((w) => w.id !== id);
     localStorage.setItem(LS_ACTIVE_WALKS_KEY, JSON.stringify(walks));
   }
+
+  clearActiveWalks(): void {
+    localStorage.removeItem(LS_ACTIVE_WALKS_KEY);
+  }
 }

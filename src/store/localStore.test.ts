@@ -198,6 +198,14 @@ describe("LocalStore – active walks (localStorage)", () => {
     expect(walks).toHaveLength(0);
   });
 
+  it("clearActiveWalks() elimina todos los paseos activos", () => {
+    store.setActiveWalk({ id: "w1", clienteId: "c1", mascotaId: "m1", inicio: "2026-01-01T00:00:00.000Z" });
+    store.setActiveWalk({ id: "w2", clienteId: "c1", mascotaId: "m2", inicio: "2026-01-01T00:00:00.000Z" });
+    expect(store.getActiveWalks()).toHaveLength(2);
+    store.clearActiveWalks();
+    expect(store.getActiveWalks()).toHaveLength(0);
+  });
+
   it("multiple walks coexist, clearActiveWalk removes only the target", () => {
     const id1 = crypto.randomUUID();
     const id2 = crypto.randomUUID();
