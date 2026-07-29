@@ -17,6 +17,7 @@ import type {
 import { saldoCliente, estadoCuenta } from "@/domain/saldo";
 import { tienePaseoActivo } from "@/domain/paseos";
 import { mesDe, saldoInicialVigente } from "@/domain/cierre";
+import posthog from "@/lib/posthog";
 import type { LocalStore } from "@/store/localStore";
 import type { Outbox } from "@/store/outbox";
 import type { Sync } from "@/sync/sync";
@@ -240,6 +241,7 @@ export function AppStateProvider({
       const op: Operacion = { id: newId(), tipo: "crear_cliente", payload: cliente };
       await outbox.enqueue(op);
       dispatch({ type: "ADD_CLIENTE", cliente });
+      posthog.capture("client_created", { active: cliente.activo });
     },
     [store, outbox, newId, now],
   );
@@ -250,6 +252,7 @@ export function AppStateProvider({
       const op: Operacion = { id: newId(), tipo: "actualizar_cliente", payload: cliente };
       await outbox.enqueue(op);
       dispatch({ type: "UPDATE_CLIENTE", cliente });
+      posthog.capture("client_updated", { active: cliente.activo });
     },
     [store, outbox, newId],
   );
@@ -265,6 +268,7 @@ export function AppStateProvider({
       const op: Operacion = { id: newId(), tipo: "crear_mascota", payload: mascota };
       await outbox.enqueue(op);
       dispatch({ type: "ADD_MASCOTA", mascota });
+      posthog.capture("pet_created", { active: mascota.activa });
     },
     [store, outbox, newId, now],
   );
@@ -275,6 +279,7 @@ export function AppStateProvider({
       const op: Operacion = { id: newId(), tipo: "actualizar_mascota", payload: mascota };
       await outbox.enqueue(op);
       dispatch({ type: "UPDATE_MASCOTA", mascota });
+      posthog.capture("pet_updated", { active: mascota.activa });
     },
     [store, outbox, newId],
   );
@@ -294,6 +299,7 @@ export function AppStateProvider({
       const op: Operacion = { id: newId(), tipo: "agregar_movimiento", payload: movimiento };
       await outbox.enqueue(op);
       dispatch({ type: "ADD_MOVIMIENTO", movimiento });
+      posthog.capture("hours_added", { hours: movimiento.horas });
     },
     [store, outbox, newId, now, dispositivo],
   );
@@ -332,6 +338,7 @@ export function AppStateProvider({
       const op: Operacion = { id: newId(), tipo: "agregar_movimiento", payload: movimiento };
       await outbox.enqueue(op);
       dispatch({ type: "ADD_MOVIMIENTO", movimiento });
+      posthog.capture("walk_started");
     },
     [store, outbox, newId, now, dispositivo, state.todosMovimientos, state.mascotas],
   );
@@ -358,6 +365,7 @@ export function AppStateProvider({
       const op: Operacion = { id: newId(), tipo: "actualizar_movimiento", payload: updated };
       await outbox.enqueue(op);
       dispatch({ type: "UPDATE_MOVIMIENTO", movimiento: updated });
+      posthog.capture("walk_completed", { hours_consumed: consumido });
     },
     [store, outbox, newId, now, state.todosMovimientos],
   );
@@ -380,6 +388,7 @@ export function AppStateProvider({
       const op: Operacion = { id: newId(), tipo: "actualizar_movimiento", payload: updated };
       await outbox.enqueue(op);
       dispatch({ type: "UPDATE_MOVIMIENTO", movimiento: updated });
+      posthog.capture("movement_updated", { movement_type: movimiento.tipo });
     },
     [store, outbox, newId, state.todosMovimientos],
   );
@@ -395,6 +404,7 @@ export function AppStateProvider({
       const op: Operacion = { id: newId(), tipo: "actualizar_movimiento", payload: updated };
       await outbox.enqueue(op);
       dispatch({ type: "UPDATE_MOVIMIENTO", movimiento: updated });
+      posthog.capture("movement_voided", { movement_type: movimiento.tipo });
     },
     [store, outbox, newId, state.todosMovimientos],
   );
@@ -402,6 +412,7 @@ export function AppStateProvider({
   const reconstruirCache = useCallback(async (): Promise<void> => {
     await sync.rebuildFromSheet();
     await reloadState();
+    posthog.capture("cache_rebuilt");
   }, [sync, reloadState]);
 
   const value: AppStateContextValue = {

@@ -1,7 +1,7 @@
 {
   "name": "dogwalks-tracker",
   "private": true,
-  "version": "0.0.0",
+  "version": "0.1.0",
   "type": "module",
   "packageManager": "pnpm@10.32.0",
   "engines": {
@@ -25,9 +25,11 @@
     "dayjs": "^1.11.21",
     "idb": "^8.0.3",
     "motion": "12.42.2",
+    "posthog-js": "^1.407.5",
     "react": "^19.2.7",
     "react-dom": "^19.2.7",
-    "react-router-dom": "^7.18.1"
+    "react-router-dom": "^7.18.1",
+    "workbox-window": "7.4.1"
   },
   "devDependencies": {
     "@tailwindcss/vite": "4.3.3",
