@@ -34,28 +34,28 @@ const COPY: Record<SignInErrorCode, Copy> = {
       "Libera espacio y vuelve a intentar.",
   },
   permission: {
-    title: "No tenés permiso para editar la planilla",
+    title: "No tienes permiso para editar la hoja de cálculo",
     titleClass: "text-error",
     body:
       "Iniciaste sesión con una cuenta que puede ver tus datos pero no editarlos, o que no es " +
-      "la dueña de la planilla de DogWalks. Probá con otra cuenta o pedí acceso de editor.",
+      "la dueña de la hoja de cálculo de DogWalks. Prueba con otra cuenta o pide acceso de editor.",
   },
   network: {
     title: "Sin conexión con Google",
     titleClass: "text-ink",
-    body: "No pudimos conectar con Google. Revisá tu conexión a internet y volvé a intentar.",
+    body: "No pudimos conectar con Google. Revisa tu conexión a internet y vuelve a intentar.",
   },
   popup: {
     title: "Se bloqueó la ventana de Google",
     titleClass: "text-ink",
     body:
-      "Tu navegador bloqueó o cerró la ventana de inicio de sesión. Permití las ventanas " +
-      "emergentes para este sitio y volvé a intentar.",
+      "Tu navegador bloqueó o cerró la ventana de inicio de sesión. Permite las ventanas " +
+      "emergentes para este sitio y vuelve a intentar.",
   },
   generic: {
     title: "No se pudo iniciar sesión",
     titleClass: "text-error",
-    body: "Ocurrió un error al iniciar sesión. Volvé a intentar en unos segundos.",
+    body: "Ocurrió un error al iniciar sesión. Vuelve a intentar en unos segundos.",
   },
 };
 

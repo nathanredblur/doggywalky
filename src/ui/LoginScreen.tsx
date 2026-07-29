@@ -31,8 +31,8 @@ export function LoginScreen({ onSignIn, loading = false }: LoginScreenProps) {
       {/* Action */}
       <div className="flex flex-1 flex-col items-center px-6 pt-10">
         <p className="mb-8 max-w-xs text-center text-[15px] text-muted">
-          App para paseadores de perros: registrá clientes y mascotas, controlá paseos y horas,
-          y llevá el balance de cada cliente. Tus datos se guardan en tu propio Google Drive.
+          App para paseadores de perros: registra clientes y mascotas, controla paseos y horas,
+          y lleva el balance de cada cliente. Tus datos se guardan en tu propio Google Drive.
         </p>
         <Button
           type="button"

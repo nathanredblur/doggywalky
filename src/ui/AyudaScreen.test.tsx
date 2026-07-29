@@ -22,7 +22,7 @@ describe("AyudaScreen", () => {
   it("guides the reported permission case toward using another account", () => {
     renderAyuda();
     expect(
-      screen.getByRole("heading", { name: /no tenés permiso para editar la planilla/i }),
+      screen.getByRole("heading", { name: /no tienes permiso para editar la hoja de cálculo/i }),
     ).toBeInTheDocument();
     expect(screen.getByText(/darte acceso de/i)).toBeInTheDocument();
     expect(screen.getAllByText(/usar otra cuenta/i).length).toBeGreaterThan(0);
