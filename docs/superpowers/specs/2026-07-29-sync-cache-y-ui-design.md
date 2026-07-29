@@ -61,37 +61,62 @@ de recarga **no** dispara rebuild: siempre es la misma cuenta (usa la sesión
 persistida, no puede cambiar de cuenta). `enterApp` recibe un flag
 `interactive: boolean`; la rama silenciosa del `useEffect` lo llama con `false`.
 
+### Interacción crítica: `ensurePeriodo` debe correr antes de resolver el workspace
+
+`ensurePeriodo` es el único lugar que dispara el rollover de año
+(`rolloverFromPriorYear`: copia clientes/mascotas del año anterior y arrastra los
+saldos de cierre como apertura del año nuevo). Lo detecta con un
+`findWorkspace(year)` **antes** de su propio `ensureWorkspace` (`sync.ts:462-467`):
+si la hoja del año aún no existe (`preExisting === null`), corre el rollover.
+
+Tanto `doPush` como `doRefresh` empiezan con `resolveWorkspace()` →
+`ensureWorkspace`, que **crea la hoja del año si no existe**. Por eso, si el
+rebuild corre antes de `ensurePeriodo`, la hoja ya existirá y `ensurePeriodo`
+saltará el rollover — perdiendo los saldos de apertura en el primer login
+interactivo de un año nuevo (regresión de correctitud).
+
+**Invariante:** `ensurePeriodo()` corre **primero**, sobre un caché local que
+pertenece a la cuenta actual, y solo después las mitades push/refresh del
+rebuild. Para lograr "caché de la cuenta actual" en el caso de cambio de cuenta,
+el wipe ocurre **antes** de `ensurePeriodo` (queda vacío → no siembra
+`Saldos_Iniciales` con clientes ajenos, y el rollover lee del Sheet del año
+anterior, no del caché local).
+
 ### Lógica al entrar (interactivo)
 
 Tras `posthog.identify(user.id)` (que ya obtiene `user.id`):
 
 1. Leer `ownerId = localStorage["dogwalks:owner_id"]`.
 2. `sameAccount = ownerId !== null && ownerId === user.id`.
-3. **Misma cuenta**: `sync.rebuildFromSheet({ push: true })` — sube pendientes
-   (`doPush`), limpia caché local + cursor, re-lee la hoja (`doRefresh`). No se
-   pierde trabajo offline. Conserva links públicos y paseos activos (como hoy).
-4. **Otra cuenta o primer login** (`ownerId` ausente o distinto):
-   `sync.rebuildFromSheet({ push: false })` — descarta caché local + cursor +
-   **outbox** sin subir nada; además limpia los paseos activos (pertenecen a la
-   sesión anterior). Luego re-lee la hoja.
-5. Ejecutar `ensurePeriodo()` (estructura del período) **después** del wipe en el
-   caso de cuenta nueva, para que no siembre `Saldos_Iniciales` de la hoja nueva
-   a partir de clientes locales ajenos.
-6. Si todo tuvo éxito: `localStorage["dogwalks:owner_id"] = user.id`.
+3. **Misma cuenta** — secuencia: `ensurePeriodo()` (con el caché válido de la
+   cuenta; rollover detectado bien) → `doPush()` (sube pendientes a la hoja ya
+   asegurada) → limpiar caché local + cursor → `doRefresh()`. No se pierde
+   trabajo offline. Conserva links públicos y paseos activos.
+4. **Otra cuenta o primer login** (`ownerId` ausente o distinto) — secuencia:
+   limpiar caché local + cursor + **outbox** + **paseos activos** (sin `doPush`) →
+   `ensurePeriodo()` (con caché vacío: no siembra saldos ajenos; rollover
+   detectado bien) → `doRefresh()`.
+5. Si todo tuvo éxito: `localStorage["dogwalks:owner_id"] = user.id`.
 
-El orden exacto entre `rebuildFromSheet` y `ensurePeriodo` se detalla en el plan;
-la invariante es: **en cuenta nueva, el caché local se vacía antes de que
-`ensurePeriodo` lea `getClientes()/getSaldosIniciales()`**.
+`enterApp` orquesta estos pasos a nivel del singleton `sync` (no vía `AppState`);
+`AppState` monta después y hace su `reloadState` inicial leyendo el caché ya
+reconstruido. La composición exacta (método nuevo en `sync` vs. orquestar los
+pasos públicos existentes desde `enterApp`) se decide en el plan; lo fijo es la
+secuencia de arriba y la invariante de `ensurePeriodo`-primero.
 
 ### Cambios de API
 
 - `Outbox` gana `clear(): Promise<void>` (borra todos los pendientes). Se agrega
   a la interfaz estructural `SyncOutbox` en `sync.ts`.
-- `rebuildFromSheet` pasa a aceptar `{ push: boolean }`:
-  - `push: true` → comportamiento actual: `doPush` → limpiar local + cursor →
-    `doRefresh`.
-  - `push: false` → **no** hace `doPush`; limpia local + cursor + `outbox.clear()`
-    → `doRefresh`.
+- `LocalStore` gana `clearActiveWalks(): void` (hoy solo existe
+  `clearActiveWalk(id)` por-id, `localStore.ts:232`): un borrado masivo
+  (`localStorage.removeItem("dogwalks:active_walks")`) para el caso de cambio de
+  cuenta.
+- La orquestación del rebuild-en-login compone `ensurePeriodo` + push/clear/
+  refresh según las secuencias de arriba. Si se opta por un método nuevo en
+  `sync` (p. ej. `rebuildForLogin({ push })`), debe respetar la invariante de
+  `ensurePeriodo`-primero; `rebuildFromSheet` actual (manual, en Ajustes) se
+  mantiene sin cambios de firma.
 
 ### Manejo de errores y edge cases
 
@@ -155,10 +180,15 @@ Subsistema independiente del sync; toca vistas de cliente, la lista y ajustes.
 ### #1 — "Sincronizar ahora" en Ajustes
 
 En la sección "Sincronización" de `AjustesScreen` (junto a "Reconstruir caché"),
-un botón **"Sincronizar ahora"** que hace `sync.pushPending()` seguido de
-`sync.refresh()`. Estados: idle → "Sincronizando…" → éxito ("Sincronizado ✓") o
-error ("No se pudo sincronizar"). **No** es el rebuild destructivo (ese ya está
-al lado). Reusa el patrón de estado de `handleReconstruir`.
+un botón **"Sincronizar ahora"**. Como `AjustesScreen` consume `useAppState()` y
+el contexto **no** expone `sync` (solo `reconstruirCache`, `AppState.tsx:412-416`),
+se agrega un método nuevo a `AppStateContextValue`, p. ej. `sincronizarAhora()`,
+que hace `sync.pushPending()` → `sync.refresh()` → `reloadState()` (para que los
+datos bajados se reflejen sin esperar al próximo focus/visibility), replicando
+cómo `reconstruirCache` envuelve `sync.rebuildFromSheet()` + `reloadState()`.
+Estados en el botón: idle → "Sincronizando…" → éxito ("Sincronizado ✓") o error
+("No se pudo sincronizar"). **No** es el rebuild destructivo (ese ya está al
+lado). Reusa el patrón de estado de `handleReconstruir`.
 
 ### #2 — Quitar "Agregar mascota" global
 
@@ -205,7 +235,7 @@ saldo exactamente 0.0 h se muestra "Saldo a favor" (umbral de mora es `< 0`).
 
 ## Testing
 
-TDD en todos los casos; no romper los 458 tests existentes.
+TDD en todos los casos; no romper los tests existentes.
 
 **Feature A** (tests de orquestación de `enterApp` y de `sync`):
 - Misma cuenta: sube pendientes y reconstruye sin pérdida de datos.
@@ -213,6 +243,9 @@ TDD en todos los casos; no romper los 458 tests existentes.
   corre), reconstruye limpio, limpia paseos activos.
 - `owner_id` se persiste solo tras éxito; un fallo lo deja sin actualizar.
 - Login silencioso no dispara rebuild.
+- **Rollover de año**: primer login interactivo de un año nuevo (misma cuenta y
+  cuenta nueva) corre `rolloverFromPriorYear` (no se salta por resolver el
+  workspace antes de `ensurePeriodo`).
 - Mock de `auth.getUser` con ids iguales/distintos.
 
 **Feature B** (tests de `sync`):
@@ -234,9 +267,12 @@ TDD en todos los casos; no romper los 458 tests existentes.
 
 ## Archivos afectados (estimado)
 
-- `src/sync/sync.ts` — `SyncOutbox.clear`, `rebuildFromSheet({push})`, guarda de
-  disparidad en `doPush`.
+- `src/sync/sync.ts` — `SyncOutbox.clear`, orquestación del rebuild-en-login
+  (`ensurePeriodo`-primero), guarda de disparidad en `doPush`.
 - `src/store/outbox.ts` — `clear()`.
+- `src/store/localStore.ts` — `clearActiveWalks()`.
+- `src/app/AppState.tsx` — método `sincronizarAhora()` (push + refresh +
+  reloadState) para el botón de Ajustes.
 - `src/App.tsx` — flag `interactive` en `enterApp`, orquestación del rebuild por
   cuenta, `owner_id`.
 - `src/ui/AjustesScreen.tsx` — botón "Sincronizar ahora".
