@@ -6,6 +6,7 @@ import { LocalStore } from "@/store/localStore";
 import { Outbox } from "@/store/outbox";
 import { AppStateProvider } from "@/app/AppState";
 import { AjustesScreen } from "@/ui/AjustesScreen";
+import { MENSAJE_WHATSAPP_DEFECTO, getMensajeWhatsApp } from "@/domain/whatsapp";
 import type { Sync } from "@/sync/sync";
 
 let dbCounter = 0;
@@ -35,7 +36,7 @@ function makeFakeSync(overrides?: Partial<Sync>): Sync {
   return {
     async refresh() {},
     async pushPending() {},
-    async ensurePeriodo() {},
+    async ensurePeriodo() { return { folderId: "" }; },
     async rebuildFromSheet() {},
     ...overrides,
   };
@@ -75,6 +76,52 @@ describe("AjustesScreen", () => {
   it("shows heading Ajustes", async () => {
     await renderAjustes();
     expect(screen.getByRole("heading", { name: /ajustes/i })).toBeInTheDocument();
+  });
+});
+
+describe("AjustesScreen — mensaje de WhatsApp", () => {
+  it("prefills the textarea with the default message", async () => {
+    await renderAjustes();
+    expect(screen.getByLabelText(/texto del mensaje/i)).toHaveValue(
+      MENSAJE_WHATSAPP_DEFECTO,
+    );
+  });
+
+  it("saves a custom message to local storage", async () => {
+    const user = userEvent.setup();
+    await renderAjustes();
+
+    const textarea = screen.getByLabelText(/texto del mensaje/i);
+    await user.clear(textarea);
+    await user.type(textarea, "Voy en camino 🚗");
+    await user.click(screen.getByRole("button", { name: /guardar mensaje/i }));
+
+    expect(getMensajeWhatsApp()).toBe("Voy en camino 🚗");
+    expect(screen.getByRole("status")).toHaveTextContent(/mensaje guardado/i);
+  });
+
+  it("restores the default message", async () => {
+    const user = userEvent.setup();
+    localStorage.setItem("dogwalks:mensaje_whatsapp", "Algo custom");
+    await renderAjustes();
+
+    await user.click(screen.getByRole("button", { name: /restaurar/i }));
+    await user.click(screen.getByRole("button", { name: /guardar mensaje/i }));
+
+    expect(getMensajeWhatsApp()).toBe(MENSAJE_WHATSAPP_DEFECTO);
+  });
+});
+
+describe("AjustesScreen — acerca de", () => {
+  it("opens the About dialog from the Acerca de button", async () => {
+    const user = userEvent.setup();
+    await renderAjustes();
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /acerca de dogwalks/i }));
+
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /nathan redblur/i })).toBeInTheDocument();
   });
 });
 

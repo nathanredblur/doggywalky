@@ -6,11 +6,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // so the routing/auth bootstrap in App is exercised for real.
 vi.mock("@/google/auth", () => ({
   createAuth: () => ({
+    getUser: async () => ({ id: "google-subject-1" }),
     signInSilently: async () => true,
     signIn: async () => {},
     signOut: () => {},
   }),
   gisTokenClient: () => ({}),
+  localStorageTokenStore: () => ({ load: () => null, save: () => {}, clear: () => {} }),
 }));
 
 vi.mock("@/google/driveShare", () => ({
@@ -29,7 +31,7 @@ vi.mock("@/sync/sync", () => ({
   createSync: () => ({
     pushPending: async () => {},
     refresh: async () => {},
-    ensurePeriodo: async () => {},
+    ensurePeriodo: async () => ({ folderId: "folder-1" }),
     rebuildFromSheet: async () => {},
   }),
 }));

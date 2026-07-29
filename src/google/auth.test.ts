@@ -1,6 +1,26 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import type { TokenClient } from "@/google/auth";
-import { createAuth, waitForGis } from "@/google/auth";
+import type { TokenClient, TokenStore } from "@/google/auth";
+import { createAuth, waitForGis, localStorageTokenStore } from "@/google/auth";
+
+// In-memory TokenStore for testing persistence without touching localStorage.
+function makeMemoryStore(seed?: { accessToken: string; expiresAt: number }): {
+  store: TokenStore;
+  saved: () => { accessToken: string; expiresAt: number } | null;
+} {
+  let value = seed ?? null;
+  return {
+    store: {
+      load: () => value,
+      save: (accessToken, expiresAt) => {
+        value = { accessToken, expiresAt };
+      },
+      clear: () => {
+        value = null;
+      },
+    },
+    saved: () => value,
+  };
+}
 
 // ── waitForGis ────────────────────────────────────────────────────────────────
 
@@ -50,8 +70,8 @@ function makeRecordingClient(
   ttlMs: number,
   now: () => number,
   rejectOnSilent = false,
-): { client: TokenClient; calls: Array<{ silent?: boolean } | undefined> } {
-  const calls: Array<{ silent?: boolean } | undefined> = [];
+): { client: TokenClient; calls: Array<{ silent?: boolean; selectAccount?: boolean } | undefined> } {
+  const calls: Array<{ silent?: boolean; selectAccount?: boolean } | undefined> = [];
   const client: TokenClient = {
     requestToken: async (opts) => {
       calls.push(opts);
@@ -172,6 +192,28 @@ describe("createAuth — signIn", () => {
     await auth.signIn();
 
     expect(spy).toHaveBeenCalledTimes(2);
+  });
+
+  it("forwards selectAccount to requestToken to force the account chooser", async () => {
+    let t = 1_000_000;
+    const now = () => t;
+    const { client, calls } = makeRecordingClient("tok-switch", 3600_000, now);
+    const auth = createAuth(client, now);
+
+    await auth.signIn({ selectAccount: true });
+
+    expect(calls).toEqual([{ selectAccount: true }]);
+  });
+
+  it("passes no opts for a plain signIn", async () => {
+    let t = 1_000_000;
+    const now = () => t;
+    const { client, calls } = makeRecordingClient("tok-plain", 3600_000, now);
+    const auth = createAuth(client, now);
+
+    await auth.signIn();
+
+    expect(calls).toEqual([undefined]);
   });
 });
 
@@ -377,5 +419,60 @@ describe("createAuth — no shared state between tests", () => {
     const auth = createAuth(client, now);
     await auth.getToken();
     expect(callCount).toBe(1);
+  });
+});
+
+// ── Token persistence via TokenStore ────────────────────────────────────────
+
+describe("createAuth — token persistence", () => {
+  it("signInSilently reuses a valid persisted token without calling GIS", async () => {
+    const fixedNow = 1_000_000;
+    const now = () => fixedNow;
+    const { store } = makeMemoryStore({ accessToken: "persisted", expiresAt: fixedNow + 3600_000 });
+    const { client, calls } = makeRecordingClient("fresh", 3600_000, now);
+    const auth = createAuth(client, now, 9000, store);
+
+    expect(await auth.signInSilently()).toBe(true);
+    expect(calls).toHaveLength(0);
+    expect(await auth.getToken()).toBe("persisted");
+  });
+
+  it("falls back to a silent GIS request when the persisted token is expired", async () => {
+    const fixedNow = 5_000_000;
+    const now = () => fixedNow;
+    // expiresAt in the past → isValid() false → must ask GIS.
+    const { store } = makeMemoryStore({ accessToken: "old", expiresAt: 1_000 });
+    const { client, calls } = makeRecordingClient("renewed", 3600_000, now);
+    const auth = createAuth(client, now, 9000, store);
+
+    expect(await auth.signInSilently()).toBe(true);
+    expect(calls).toEqual([{ silent: true }]);
+    expect(await auth.getToken()).toBe("renewed");
+  });
+
+  it("persists tokens it fetches and clears them on signOut", async () => {
+    const fixedNow = 2_000_000;
+    const now = () => fixedNow;
+    const { store, saved } = makeMemoryStore();
+    const { client } = makeRecordingClient("tok", 3600_000, now);
+    const auth = createAuth(client, now, 9000, store);
+
+    await auth.signIn();
+    expect(saved()?.accessToken).toBe("tok");
+
+    auth.signOut();
+    expect(saved()).toBeNull();
+  });
+
+  it("localStorageTokenStore round-trips through localStorage", () => {
+    localStorage.clear();
+    const store = localStorageTokenStore();
+    expect(store.load()).toBeNull();
+
+    store.save("abc", 123);
+    expect(store.load()).toEqual({ accessToken: "abc", expiresAt: 123 });
+
+    store.clear();
+    expect(store.load()).toBeNull();
   });
 });
