@@ -71,4 +71,8 @@ export class Outbox {
   async markSynced(id: string): Promise<void> {
     await this.conn.delete("outbox", id);
   }
+
+  async clear(): Promise<void> {
+    await this.conn.clear("outbox");
+  }
 }

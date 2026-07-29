@@ -26,6 +26,7 @@ import { construirSnapshot, saldoCliente } from "@/domain/saldo";
 export interface SyncOutbox {
   pending(): Promise<Operacion[]>;
   markSynced(id: string): Promise<void>;
+  clear(): Promise<void>;
 }
 
 export interface SyncLocal {

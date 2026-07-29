@@ -185,6 +185,26 @@ describe("Outbox – markSynced", () => {
   });
 });
 
+describe("Outbox – clear", () => {
+  it("clear() elimina todas las operaciones pendientes", async () => {
+    const outbox = new Outbox(`ob-${crypto.randomUUID()}`);
+    await outbox.open();
+    await outbox.enqueue({
+      id: "1",
+      tipo: "crear_cliente",
+      payload: { id: "c1", nombre: "A", activo: true, creadoEn: "2026-01-01T00:00:00.000Z" },
+    });
+    await outbox.enqueue({
+      id: "2",
+      tipo: "crear_cliente",
+      payload: { id: "c2", nombre: "B", activo: true, creadoEn: "2026-01-01T00:00:00.000Z" },
+    });
+    expect(await outbox.pending()).toHaveLength(2);
+    await outbox.clear();
+    expect(await outbox.pending()).toHaveLength(0);
+  });
+});
+
 describe("Outbox – persistence across reopen", () => {
   it("pending operations survive reopen", async () => {
     const DB = `ob-reopen-${crypto.randomUUID()}`;
