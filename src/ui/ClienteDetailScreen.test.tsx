@@ -12,7 +12,7 @@ function makeFakeSync(): Sync {
   return {
     async refresh() {},
     async pushPending() {},
-    async ensurePeriodo() {},
+    async ensurePeriodo() { return { folderId: "" }; },
     async rebuildFromSheet() {},
   };
 }
@@ -616,10 +616,8 @@ describe("ClienteDetailScreen — WhatsApp", () => {
     renderDetail(store, outbox, "c1");
 
     const link = await screen.findByRole("link", { name: /whatsapp/i });
-    expect(link).toHaveAttribute(
-      "href",
-      expect.stringContaining("https://wa.me/573001234567?text="),
-    );
+    // Detail links open the chat with no prefilled message (no ?text= param).
+    expect(link).toHaveAttribute("href", "https://wa.me/573001234567");
     expect(link).toHaveAttribute("target", "_blank");
     expect(
       screen.queryByText(/código de país \+57/i),
@@ -658,5 +656,46 @@ describe("ClienteDetailScreen — WhatsApp", () => {
     expect(
       screen.queryByRole("link", { name: /whatsapp/i }),
     ).not.toBeInTheDocument();
+  });
+
+  it("muestra dos botones de WhatsApp cuando hay un segundo teléfono", async () => {
+    const { store, outbox } = await makeStore();
+    await store.putCliente({
+      id: "c1",
+      nombre: "Ana García",
+      telefono: "+57 300 123 4567",
+      telefono2: "+57 301 765 4321",
+      activo: true,
+      creadoEn: BASE_TIME.toISOString(),
+    });
+
+    renderDetail(store, outbox, "c1");
+
+    const link1 = await screen.findByRole("link", { name: /^whatsapp$/i });
+    const link2 = screen.getByRole("link", { name: /whatsapp 2/i });
+    expect(link1).toHaveAttribute("href", "https://wa.me/573001234567");
+    expect(link2).toHaveAttribute("href", "https://wa.me/573017654321");
+  });
+});
+
+describe("ClienteDetailScreen — activar/desactivar", () => {
+  it("desactiva al cliente y persiste el cambio", async () => {
+    const { store, outbox } = await makeStore();
+    await store.putCliente({
+      id: "c1",
+      nombre: "Ana García",
+      activo: true,
+      creadoEn: BASE_TIME.toISOString(),
+    });
+
+    const user = userEvent.setup();
+    renderDetail(store, outbox, "c1");
+
+    await user.click(await screen.findByRole("button", { name: /desactivar cliente/i }));
+
+    await waitFor(() => expect(screen.getByText("Inactivo")).toBeInTheDocument());
+    expect(screen.getByRole("button", { name: /activar cliente/i })).toBeInTheDocument();
+    const guardado = await store.getCliente("c1");
+    expect(guardado?.activo).toBe(false);
   });
 });

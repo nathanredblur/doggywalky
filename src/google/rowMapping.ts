@@ -23,7 +23,8 @@ function opt(s: string): string | undefined {
 }
 
 // ── Cliente ───────────────────────────────────────────────────────────────────
-// Columns: id | nombre | telefono | notas | activo | creado_en
+// Columns: id | nombre | telefono | notas | activo | creado_en | telefono2
+// telefono2 is appended last so pre-existing 6-column rows still parse.
 
 export function clienteAFila(c: Cliente): string[] {
   return [
@@ -33,6 +34,7 @@ export function clienteAFila(c: Cliente): string[] {
     c.notas ?? "",
     serializeBool(c.activo),
     c.creadoEn,
+    c.telefono2 ?? "",
   ];
 }
 
@@ -53,6 +55,8 @@ export function filaACliente(row: string[]): Cliente | null {
   const result: Cliente = { id, nombre, activo, creadoEn };
   const telefonoVal = opt(telefono);
   if (telefonoVal !== undefined) result.telefono = telefonoVal;
+  const telefono2Val = opt(row[6] ?? "");
+  if (telefono2Val !== undefined) result.telefono2 = telefono2Val;
   const notasVal = opt(notas);
   if (notasVal !== undefined) result.notas = notasVal;
   return result;

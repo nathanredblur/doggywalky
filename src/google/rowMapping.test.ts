@@ -18,6 +18,7 @@ describe("Cliente row mapping", () => {
     id: "c1",
     nombre: "Ana García",
     telefono: "+54 11 1234-5678",
+    telefono2: "+54 11 8765-4321",
     notas: "Prefiere mañanas",
     activo: true,
     creadoEn: "2026-01-15T09:00:00Z",
@@ -52,6 +53,18 @@ describe("Cliente row mapping", () => {
 
   it("serializes missing notas as empty string", () => {
     expect(clienteAFila(minimal)[3]).toBe("");
+  });
+
+  it("serializes telefono2 in the 7th column", () => {
+    expect(clienteAFila(full)[6]).toBe("+54 11 8765-4321");
+    expect(clienteAFila(minimal)[6]).toBe("");
+  });
+
+  it("parses a legacy 6-column row (no telefono2) without error", () => {
+    const legacy = ["c1", "Ana García", "+54 11 1234-5678", "Nota", "TRUE", "2026-01-15T09:00:00Z"];
+    const parsed = filaACliente(legacy);
+    expect(parsed?.telefono2).toBeUndefined();
+    expect(parsed?.telefono).toBe("+54 11 1234-5678");
   });
 
   it("returns null for a too-short row", () => {

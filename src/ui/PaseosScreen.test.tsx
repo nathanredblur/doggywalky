@@ -13,7 +13,7 @@ function makeFakeSync(): Sync {
   return {
     async refresh() {},
     async pushPending() {},
-    async ensurePeriodo() {},
+    async ensurePeriodo() { return { folderId: "" }; },
     async rebuildFromSheet() {},
   };
 }
@@ -116,6 +116,31 @@ describe("PaseosScreen — dog list", () => {
     expect(link).toHaveAttribute("href", expect.stringContaining("wa.me/573001112233"));
   });
 
+  it("shows a second WhatsApp link when the client has a second phone", async () => {
+    const { store, outbox } = await makeStore();
+    await store.putCliente({
+      id: "c1",
+      nombre: "Ana",
+      telefono: "+57 300 111 2233",
+      telefono2: "+57 301 444 5566",
+      activo: true,
+      creadoEn: BASE_TIME.toISOString(),
+    });
+    await store.putMascota({ id: "m1", clienteId: "c1", nombre: "Rex", activa: true, creadoEn: BASE_TIME.toISOString() });
+
+    renderPaseos(store, outbox);
+    await waitFor(() => expect(screen.getByText("Ana")).toBeInTheDocument());
+
+    expect(screen.getByRole("link", { name: /^whatsapp de ana/i })).toHaveAttribute(
+      "href",
+      expect.stringContaining("wa.me/573001112233"),
+    );
+    expect(screen.getByRole("link", { name: /whatsapp 2 de ana/i })).toHaveAttribute(
+      "href",
+      expect.stringContaining("wa.me/573014445566"),
+    );
+  });
+
   it("shows no WhatsApp link when the client has no phone", async () => {
     const { store, outbox } = await makeStore();
     await store.putCliente({ id: "c1", nombre: "Ana", activo: true, creadoEn: BASE_TIME.toISOString() });
@@ -136,6 +161,19 @@ describe("PaseosScreen — dog list", () => {
     await waitFor(() => expect(screen.getByText("Rex")).toBeInTheDocument());
 
     expect(screen.getByRole("button", { name: /iniciar.*Rex/i })).toBeInTheDocument();
+  });
+
+  it("hides dogs belonging to a deactivated client", async () => {
+    const { store, outbox } = await makeStore();
+    await store.putCliente({ id: "c1", nombre: "Activo", activo: true, creadoEn: BASE_TIME.toISOString() });
+    await store.putCliente({ id: "c2", nombre: "Inactivo", activo: false, creadoEn: BASE_TIME.toISOString() });
+    await store.putMascota({ id: "m1", clienteId: "c1", nombre: "Rex", activa: true, creadoEn: BASE_TIME.toISOString() });
+    await store.putMascota({ id: "m2", clienteId: "c2", nombre: "Fido", activa: true, creadoEn: BASE_TIME.toISOString() });
+
+    renderPaseos(store, outbox);
+    await waitFor(() => expect(screen.getByText("Rex")).toBeInTheDocument());
+
+    expect(screen.queryByText("Fido")).not.toBeInTheDocument();
   });
 });
 
@@ -369,6 +407,14 @@ describe("PaseosScreen — empty state", () => {
     renderPaseos(store, outbox);
     await act(async () => {});
     expect(screen.queryByRole("button", { name: /iniciar/i })).not.toBeInTheDocument();
+  });
+
+  it("shows a first-run empty state guiding to add a client", async () => {
+    const { store, outbox } = await makeStore();
+    renderPaseos(store, outbox);
+    await act(async () => {});
+    expect(screen.getByText(/aún no tienes clientes/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /agregar cliente/i })).toBeInTheDocument();
   });
 
   it("suppresses inactive dogs from the list", async () => {

@@ -124,6 +124,12 @@ export function ClientesScreen() {
   const [showMascotaForm, setShowMascotaForm] = useState(false);
   const [mascotaForm, setMascotaForm] = useState<MascotaFormState>({ clienteId: "", nombre: "" });
 
+  // Inactive clients sink to the bottom; toSorted is stable so order is
+  // otherwise preserved within each group.
+  const clientesOrdenados = clientes.toSorted((a, b) =>
+    a.activo === b.activo ? 0 : a.activo ? -1 : 1,
+  );
+
   async function handleGuardarCliente(e: React.FormEvent) {
     e.preventDefault();
     if (!clienteForm.nombre.trim()) return;
@@ -153,10 +159,11 @@ export function ClientesScreen() {
           <p className="text-sm text-muted">No hay clientes aún. Agrega el primero.</p>
         )}
         <ul className="flex flex-col gap-2">
-          {clientes.map((cliente, index) => {
+          {clientesOrdenados.map((cliente, index) => {
             const saldo = saldoDe(cliente.id);
             const estado = estadoDe(cliente.id);
             const enMora = estado === "mora";
+            const inactivo = !cliente.activo;
             const mascotasCliente = mascotas.filter((m) => m.clienteId === cliente.id);
             return (
               <motion.li
@@ -170,13 +177,30 @@ export function ClientesScreen() {
                   type="button"
                   onClick={() => void navigate(`/clientes/${cliente.id}`)}
                   aria-label={cliente.nombre}
-                  className="flex w-full items-center justify-between gap-3 rounded-md
-                    border border-hairline bg-canvas px-4 py-3 text-left
-                    transition-colors hover:bg-surface-soft active:bg-surface-strong"
+                  data-activo={cliente.activo}
+                  className={`flex w-full items-center justify-between gap-3 rounded-md
+                    border border-hairline px-4 py-3 text-left transition-colors
+                    hover:bg-surface-soft active:bg-surface-strong ${
+                      inactivo ? "bg-surface-soft opacity-70" : "bg-canvas"
+                    }`}
                 >
                   <span className="flex min-w-0 flex-col gap-0.5">
-                    <span className="truncate text-[15px] font-medium text-ink">
-                      {cliente.nombre}
+                    <span className="flex min-w-0 items-center gap-2">
+                      <span
+                        className={`truncate text-[15px] font-medium ${
+                          inactivo ? "text-muted" : "text-ink"
+                        }`}
+                      >
+                        {cliente.nombre}
+                      </span>
+                      {inactivo && (
+                        <span
+                          className="shrink-0 rounded-full bg-muted/10 px-2 py-0.5 text-[11px]
+                            font-semibold uppercase tracking-wide text-muted"
+                        >
+                          Inactivo
+                        </span>
+                      )}
                     </span>
                     {mascotasCliente.length > 0 && (
                       <span className="truncate text-[13px] text-muted">

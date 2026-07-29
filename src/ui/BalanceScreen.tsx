@@ -24,7 +24,7 @@ export function BalanceScreen() {
 
   const pendientes = horasVendidas - horasConsumidas;
 
-  const clientesEnMora = clientes.filter((c) => estadoDe(c.id) === "mora");
+  const clientesEnMora = clientes.filter((c) => c.activo && estadoDe(c.id) === "mora");
 
   return (
     <div className="mx-auto max-w-[600px] p-4">

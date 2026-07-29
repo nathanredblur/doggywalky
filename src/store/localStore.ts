@@ -105,6 +105,10 @@ export class LocalStore {
     return this.conn.getAll("clientes");
   }
 
+  async clearClientes(): Promise<void> {
+    await this.conn.clear("clientes");
+  }
+
   // ── Mascotas ──────────────────────────────────────────────────────────────
 
   async putMascota(mascota: Mascota): Promise<void> {
@@ -117,6 +121,10 @@ export class LocalStore {
 
   async getMascotas(): Promise<Mascota[]> {
     return this.conn.getAll("mascotas");
+  }
+
+  async clearMascotas(): Promise<void> {
+    await this.conn.clear("mascotas");
   }
 
   // ── Movimientos ───────────────────────────────────────────────────────────
@@ -154,6 +162,10 @@ export class LocalStore {
       clienteId,
       horasIniciales,
     }));
+  }
+
+  async clearSaldosIniciales(): Promise<void> {
+    await this.conn.clear("saldosIniciales");
   }
 
   // ── Sync cursor (modifiedTime + mes + lastRow) ────────────────────────────

@@ -7,7 +7,7 @@ import { listItemVariants, reducedListItemVariants, listStagger } from "@/ui/mot
 import { esPaseoActivo } from "@/domain/paseos";
 import { formatearFecha } from "@/domain/fecha";
 import type { Cliente, Mascota, Movimiento, TipoMovimiento } from "@/domain/types";
-import { MENSAJE_WHATSAPP_DEFECTO, construirEnlaceWhatsApp } from "@/domain/whatsapp";
+import { construirEnlaceWhatsApp } from "@/domain/whatsapp";
 
 const SECTION_HEADER_CLASS = "text-xs font-semibold uppercase tracking-wide text-muted";
 const FIELD_LABEL_CLASS = "text-sm font-medium text-body";
@@ -309,15 +309,32 @@ function MovimientoItem(props: MovimientoItemProps) {
   );
 }
 
+interface EnlaceWhatsAppUI {
+  url: string;
+  incompleto: boolean;
+  label: string;
+}
+
 interface DetalleHeaderProps {
   nombre: string;
   saldo: number;
   estado: string;
   enMora: boolean;
+  activo: boolean;
+  enlacesWhatsApp: EnlaceWhatsAppUI[];
   onVolver: () => void;
 }
 
-function DetalleHeader({ nombre, saldo, estado, enMora, onVolver }: DetalleHeaderProps) {
+function DetalleHeader({
+  nombre,
+  saldo,
+  estado,
+  enMora,
+  activo,
+  enlacesWhatsApp,
+  onVolver,
+}: DetalleHeaderProps) {
+  const algunoIncompleto = enlacesWhatsApp.some((e) => e.incompleto);
   return (
     <>
       <button
@@ -328,7 +345,48 @@ function DetalleHeader({ nombre, saldo, estado, enMora, onVolver }: DetalleHeade
       >
         ← Volver
       </button>
-      <h1 className="text-[22px] font-semibold tracking-tight text-ink">{nombre}</h1>
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-2">
+          <h1 className="truncate text-[22px] font-semibold tracking-tight text-ink">
+            {nombre}
+          </h1>
+          {!activo && (
+            <span
+              className="shrink-0 rounded-full bg-muted/10 px-2 py-0.5 text-[11px]
+                font-semibold uppercase tracking-wide text-muted"
+            >
+              Inactivo
+            </span>
+          )}
+        </div>
+        {enlacesWhatsApp.length > 0 && (
+          <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+            {enlacesWhatsApp.map((enlace) => (
+              <a
+                key={enlace.label}
+                href={enlace.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center rounded-full border border-hairline
+                  px-3 py-1 text-[13px] font-medium text-ink no-underline transition-colors
+                  hover:bg-surface-soft"
+              >
+                {enlace.label}
+              </a>
+            ))}
+          </div>
+        )}
+      </div>
+      {enlacesWhatsApp.length === 0 && (
+        <p className="mt-1 text-[13px] text-muted">
+          Sin teléfono. Usa Editar para agregar uno y habilitar WhatsApp.
+        </p>
+      )}
+      {algunoIncompleto && (
+        <p className="mt-1 text-[13px] text-error">
+          El número parece incompleto. Agrega el código de país +57 (Colombia).
+        </p>
+      )}
       <section aria-label="Saldo y estado" className="mt-2 flex items-center gap-3">
         <span
           aria-label={`saldo de ${nombre}`}
@@ -397,16 +455,17 @@ function MovimientosSection(props: MovimientosSectionProps) {
 }
 
 interface AccionesSectionProps {
-  enlaceWhatsApp: { url: string; incompleto: boolean } | null;
+  activo: boolean;
   share: ShareState;
   onAgregarHoras: () => void;
   onShare: () => void;
   onCopiar: (link: string) => void;
   onEditar: () => void;
+  onToggleActivo: () => void;
 }
 
 function AccionesSection(props: AccionesSectionProps) {
-  const { enlaceWhatsApp, share } = props;
+  const { activo, share } = props;
   return (
     <section aria-label="Acciones" className="mt-6 border-t border-hairline pt-4">
       <h2 className={SECTION_HEADER_CLASS}>Acciones</h2>
@@ -414,27 +473,6 @@ function AccionesSection(props: AccionesSectionProps) {
         <Button type="button" variant="secondary" onClick={props.onAgregarHoras}>
           Agregar horas
         </Button>
-        {enlaceWhatsApp ? (
-          <a
-            href={enlaceWhatsApp.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex min-h-11 items-center justify-center rounded-sm
-              border border-hairline px-6 text-base font-medium text-ink no-underline
-              transition-colors hover:bg-surface-soft active:bg-surface-strong"
-          >
-            WhatsApp
-          </a>
-        ) : (
-          <p className="text-sm text-error">
-            Sin teléfono. Usa el botón Editar para agregar uno y habilitar WhatsApp.
-          </p>
-        )}
-        {enlaceWhatsApp?.incompleto && (
-          <p className="text-sm text-error">
-            El número parece incompleto. Agrega el código de país +57 (Colombia).
-          </p>
-        )}
         <Button
           type="button"
           variant="secondary"
@@ -445,6 +483,9 @@ function AccionesSection(props: AccionesSectionProps) {
         </Button>
         <Button type="button" variant="secondary" onClick={props.onEditar}>
           Editar
+        </Button>
+        <Button type="button" variant="secondary" onClick={props.onToggleActivo}>
+          {activo ? "Desactivar cliente" : "Activar cliente"}
         </Button>
       </div>
       {share.status === "done" && (
@@ -624,16 +665,21 @@ interface ClienteDetailContentProps {
 
 function ClienteDetailContent({ cliente, onShare }: ClienteDetailContentProps) {
   const navigate = useNavigate();
-  const { mascotas, movimientosMes, saldoDe, estadoDe } = useAppState();
+  const { mascotas, movimientosMes, saldoDe, estadoDe, editarCliente } = useAppState();
   const clienteId = cliente.id;
   const mascotaCtl = useMascotaControllers(clienteId);
   const movCtl = useMovimientoControllers();
   const shareCtl = useShareControllers(clienteId, onShare);
 
-  const telefono = cliente.telefono?.trim() ?? "";
-  const enlaceWhatsApp = telefono
-    ? construirEnlaceWhatsApp(telefono, MENSAJE_WHATSAPP_DEFECTO)
-    : null;
+  // No default text here: the detail buttons just open the chat (unlike the
+  // Paseos "ya salgo" notification, which carries the configurable message).
+  const enlacesWhatsApp = [cliente.telefono, cliente.telefono2]
+    .map((t) => t?.trim())
+    .filter((t): t is string => Boolean(t))
+    .map((t, i) => ({
+      ...construirEnlaceWhatsApp(t),
+      label: i === 0 ? "WhatsApp" : "WhatsApp 2",
+    }));
   const estado = estadoDe(clienteId);
   const enMora = estado === "mora";
   const mascotasCliente = mascotas.filter((m) => m.clienteId === clienteId);
@@ -648,6 +694,8 @@ function ClienteDetailContent({ cliente, onShare }: ClienteDetailContentProps) {
         saldo={saldoDe(clienteId)}
         estado={estado}
         enMora={enMora}
+        activo={cliente.activo}
+        enlacesWhatsApp={enlacesWhatsApp}
         onVolver={() => void navigate("/clientes")}
       />
 
@@ -679,12 +727,13 @@ function ClienteDetailContent({ cliente, onShare }: ClienteDetailContentProps) {
       />
 
       <AccionesSection
-        enlaceWhatsApp={enlaceWhatsApp}
+        activo={cliente.activo}
         share={shareCtl.state}
         onAgregarHoras={() => void navigate(`/clientes/${clienteId}/agregar-horas`)}
         onShare={() => void shareCtl.compartir()}
         onCopiar={(link) => void shareCtl.copiar(link)}
         onEditar={() => void navigate(`/clientes/${clienteId}/editar`)}
+        onToggleActivo={() => void editarCliente({ ...cliente, activo: !cliente.activo })}
       />
     </div>
   );

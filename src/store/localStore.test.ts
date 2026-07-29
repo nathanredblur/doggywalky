@@ -282,6 +282,34 @@ describe("LocalStore – clearMovimientos", () => {
   });
 });
 
+describe("LocalStore – clearClientes / clearMascotas / clearSaldosIniciales", () => {
+  let store: LocalStore;
+
+  beforeEach(async () => {
+    store = new LocalStore(`test-${crypto.randomUUID()}`);
+    await store.open();
+  });
+
+  it("clears each Sheet-derived store independently", async () => {
+    const c = makeCliente();
+    await store.putCliente(c);
+    await store.putMascota(makeMascota(c.id));
+    await store.putSaldoInicial({ mes: "2026-07", clienteId: c.id, horasIniciales: 5 });
+
+    await store.clearClientes();
+    expect(await store.getClientes()).toHaveLength(0);
+    expect(await store.getMascotas()).toHaveLength(1);
+    expect(await store.getSaldosIniciales()).toHaveLength(1);
+
+    await store.clearMascotas();
+    expect(await store.getMascotas()).toHaveLength(0);
+    expect(await store.getSaldosIniciales()).toHaveLength(1);
+
+    await store.clearSaldosIniciales();
+    expect(await store.getSaldosIniciales()).toHaveLength(0);
+  });
+});
+
 describe("LocalStore – clientesConLink", () => {
   let store: LocalStore;
 

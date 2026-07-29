@@ -9,6 +9,14 @@ const FIELD_INPUT_CLASS =
   "w-full rounded-sm border border-hairline px-3 py-2.5 text-base text-ink " +
   "outline-none focus:border-ink";
 
+// Sets the trimmed value on the client, or deletes the key when the field is
+// empty (optional string keys only).
+function setOrDelete(cliente: Cliente, key: "telefono" | "telefono2" | "notas", value: string) {
+  const trimmed = value.trim();
+  if (trimmed) cliente[key] = trimmed;
+  else delete cliente[key];
+}
+
 export function ClienteEditarScreen() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
@@ -18,6 +26,7 @@ export function ClienteEditarScreen() {
 
   const [nombre, setNombre] = useState("");
   const [telefono, setTelefono] = useState("");
+  const [telefono2, setTelefono2] = useState("");
   const [notas, setNotas] = useState("");
   const [activo, setActivo] = useState(true);
 
@@ -30,6 +39,7 @@ export function ClienteEditarScreen() {
       prefilledId.current = cliente.id;
       setNombre(cliente.nombre);
       setTelefono(cliente.telefono ?? "");
+      setTelefono2(cliente.telefono2 ?? "");
       setNotas(cliente.notas ?? "");
       setActivo(cliente.activo);
     }
@@ -48,13 +58,12 @@ export function ClienteEditarScreen() {
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     if (!nombre.trim()) return;
-    const updated: Cliente = {
-      ...cliente!,
-      nombre: nombre.trim(),
-      ...(telefono.trim() ? { telefono: telefono.trim() } : {}),
-      ...(notas.trim() ? { notas: notas.trim() } : {}),
-      activo,
-    };
+    const updated: Cliente = { ...cliente!, nombre: nombre.trim(), activo };
+    // Assign when present, delete when cleared — so emptying a field actually
+    // removes it instead of keeping the spread-in previous value.
+    setOrDelete(updated, "telefono", telefono);
+    setOrDelete(updated, "telefono2", telefono2);
+    setOrDelete(updated, "notas", notas);
     await editarCliente(updated);
     void navigate(`/clientes/${clienteId}`);
   }
@@ -98,6 +107,19 @@ export function ClienteEditarScreen() {
             value={telefono}
             onChange={(e) => setTelefono(e.target.value)}
             placeholder="+57 300 123 4567"
+          />
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <label className={FIELD_LABEL_CLASS} htmlFor="edit-telefono2">
+            Teléfono 2
+          </label>
+          <input
+            id="edit-telefono2"
+            type="text"
+            className={FIELD_INPUT_CLASS}
+            value={telefono2}
+            onChange={(e) => setTelefono2(e.target.value)}
+            placeholder="+57 300 765 4321"
           />
         </div>
         <div className="flex flex-col gap-1.5">

@@ -5,6 +5,7 @@ export interface Cliente {
   id: string;
   nombre: string;
   telefono?: string;
+  telefono2?: string;
   notas?: string;
   activo: boolean;
   creadoEn: ISODateTime;

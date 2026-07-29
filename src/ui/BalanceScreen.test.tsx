@@ -11,7 +11,7 @@ function makeFakeSync(): Sync {
   return {
     async refresh() {},
     async pushPending() {},
-    async ensurePeriodo() {},
+    async ensurePeriodo() { return { folderId: "" }; },
     async rebuildFromSheet() {},
   };
 }

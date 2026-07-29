@@ -89,7 +89,10 @@ function makeFakeDeps(overrides: Partial<SyncDeps> = {}): SyncDeps {
     addClienteConLink: vi.fn().mockResolvedValue(undefined),
     getSaldosIniciales: vi.fn().mockResolvedValue([]),
     putSaldoInicial: vi.fn().mockResolvedValue(undefined),
+    clearClientes: vi.fn().mockResolvedValue(undefined),
+    clearMascotas: vi.fn().mockResolvedValue(undefined),
     clearMovimientos: vi.fn().mockResolvedValue(undefined),
+    clearSaldosIniciales: vi.fn().mockResolvedValue(undefined),
     clearSyncCursor: vi.fn().mockResolvedValue(undefined),
   };
 
@@ -641,7 +644,7 @@ describe("refresh – changed modifiedTime", () => {
 // ── rebuildFromSheet ────────────────────────────────────────────────────────
 
 describe("rebuildFromSheet", () => {
-  it("flushes outbox, clears movimientos and cursor, then re-reads the Sheet", async () => {
+  it("flushes outbox, clears all Sheet-derived stores and cursor, then re-reads", async () => {
     const op: Operacion = {
       id: "op-pending",
       tipo: "agregar_movimiento",
@@ -657,28 +660,30 @@ describe("rebuildFromSheet", () => {
     const sync = createSync(deps);
     await sync.rebuildFromSheet();
 
-    // All four steps ran.
+    // Every store derived from the Sheet is wiped before the re-read.
     expect(deps.outbox.markSynced).toHaveBeenCalledWith("op-pending");
+    expect(deps.local.clearClientes).toHaveBeenCalledTimes(1);
+    expect(deps.local.clearMascotas).toHaveBeenCalledTimes(1);
     expect(deps.local.clearMovimientos).toHaveBeenCalledTimes(1);
+    expect(deps.local.clearSaldosIniciales).toHaveBeenCalledTimes(1);
     expect(deps.local.clearSyncCursor).toHaveBeenCalledTimes(1);
     expect(deps.sheets.readTab).toHaveBeenCalledWith(SS_ID, TABS.clientes);
 
-    // Order: pushPending's markSynced → clearMovimientos → clearSyncCursor →
-    // refresh's readTab. invocationCallOrder is a monotonically increasing
-    // counter shared across all vi.fn mocks.
+    // Order: pushPending's markSynced → all clears → refresh's read.
+    // invocationCallOrder is a monotonically increasing counter shared across mocks.
     const markSyncedOrder =
       (deps.outbox.markSynced as ReturnType<typeof vi.fn>).mock.invocationCallOrder[0]!;
-    const clearMovOrder =
-      (deps.local.clearMovimientos as ReturnType<typeof vi.fn>).mock.invocationCallOrder[0]!;
+    const clearClientesOrder =
+      (deps.local.clearClientes as ReturnType<typeof vi.fn>).mock.invocationCallOrder[0]!;
     const clearCursorOrder =
       (deps.local.clearSyncCursor as ReturnType<typeof vi.fn>).mock.invocationCallOrder[0]!;
     // getModifiedTime is called ONLY by refresh (not pushPending), so it cleanly
-    // marks the start of the authoritative re-read — it must come after both clears.
+    // marks the start of the authoritative re-read — it must come after the clears.
     const refreshStartOrder =
       (deps.sheets.getModifiedTime as ReturnType<typeof vi.fn>).mock.invocationCallOrder[0]!;
 
-    expect(markSyncedOrder).toBeLessThan(clearMovOrder);
-    expect(clearMovOrder).toBeLessThan(clearCursorOrder);
+    expect(markSyncedOrder).toBeLessThan(clearClientesOrder);
+    expect(clearClientesOrder).toBeLessThan(clearCursorOrder);
     expect(clearCursorOrder).toBeLessThan(refreshStartOrder);
   });
 
@@ -974,7 +979,7 @@ describe("ensurePeriodo – yearly rollover (prior year exists)", () => {
 
     const sync = createSync(deps);
     // Must NOT reject even though the December tab read throws.
-    await expect(sync.ensurePeriodo()).resolves.toBeUndefined();
+    await expect(sync.ensurePeriodo()).resolves.toEqual({ folderId: FOLDER_ID });
 
     // Closing = December opening (6), no December movimientos applied.
     expect(deps.sheets.appendRows).toHaveBeenCalledWith(

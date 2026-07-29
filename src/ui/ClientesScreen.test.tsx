@@ -12,7 +12,7 @@ function makeFakeSync(): Sync {
   return {
     async refresh() {},
     async pushPending() {},
-    async ensurePeriodo() {},
+    async ensurePeriodo() { return { folderId: "" }; },
     async rebuildFromSheet() {},
   };
 }
@@ -170,5 +170,22 @@ describe("ClientesScreen — agregar mascota", () => {
 
     const mascotas = await store.getMascotas();
     expect(mascotas.some((m) => m.nombre === "Perro Nuevo")).toBe(true);
+  });
+});
+
+describe("ClientesScreen — clientes inactivos", () => {
+  it("marks an inactive client with a tag and sorts it after active ones", async () => {
+    const { store, outbox } = await makeStore();
+    await store.putCliente({ id: "c1", nombre: "Zzz Inactivo", activo: false, creadoEn: BASE_TIME.toISOString() });
+    await store.putCliente({ id: "c2", nombre: "Aaa Activo", activo: true, creadoEn: BASE_TIME.toISOString() });
+
+    renderClientes(store, outbox);
+    await waitFor(() => expect(screen.getByText("Aaa Activo")).toBeInTheDocument());
+
+    // Active client renders before the inactive one regardless of name/order.
+    const nombres = screen.getAllByRole("button", { name: /activo/i }).map((b) => b.textContent);
+    expect(nombres[0]).toContain("Aaa Activo");
+    expect(nombres[1]).toContain("Zzz Inactivo");
+    expect(nombres[1]).toContain("Inactivo");
   });
 });

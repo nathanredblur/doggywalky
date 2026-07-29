@@ -1,9 +1,10 @@
 import { useState, useEffect, useRef } from "react";
+import { useNavigate } from "react-router-dom";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useAppState } from "@/app/AppState";
 import { consumoPaseo } from "@/domain/saldo";
 import { esPaseoActivo } from "@/domain/paseos";
-import { MENSAJE_WHATSAPP_DEFECTO, construirEnlaceWhatsApp } from "@/domain/whatsapp";
+import { getMensajeWhatsApp, construirEnlaceWhatsApp } from "@/domain/whatsapp";
 import { decimalAHorasMinutos, formatearDuracion, horasMinutosADecimal } from "@/domain/tiempo";
 import { Button } from "@/ui/components/Button";
 import { listItemVariants, reducedListItemVariants, listStagger, EASE_OUT } from "@/ui/motion";
@@ -89,22 +90,27 @@ function ActiveWalksSection({ movs, mascotas, now, reduce, onTerminar }: ActiveW
 }
 
 interface DogListProps {
-  clientes: { id: string; nombre: string; telefono?: string }[];
+  clientes: { id: string; nombre: string; telefono?: string; telefono2?: string }[];
   mascotasByCliente: Map<string, Mascota[]>;
   walkingIds: Set<string | undefined>;
   onIniciar: (mascotaId: string) => void;
 }
 
 function DogListSection({ clientes, mascotasByCliente, walkingIds, onIniciar }: DogListProps) {
+  const mensajeWhatsApp = getMensajeWhatsApp();
   return (
     <section aria-label="Mascotas">
       {clientes.map((cliente) => {
         const dogs = mascotasByCliente.get(cliente.id) ?? [];
         if (dogs.length === 0) return null;
-        const telefono = cliente.telefono?.trim();
-        const enlaceWhatsApp = telefono
-          ? construirEnlaceWhatsApp(telefono, MENSAJE_WHATSAPP_DEFECTO)
-          : null;
+        const enlacesWhatsApp = [cliente.telefono, cliente.telefono2]
+          .map((t) => t?.trim())
+          .filter((t): t is string => Boolean(t))
+          .map((t, i) => ({
+            url: construirEnlaceWhatsApp(t, mensajeWhatsApp).url,
+            label: i === 0 ? "WhatsApp" : "WhatsApp 2",
+            ariaLabel: i === 0 ? `WhatsApp de ${cliente.nombre}` : `WhatsApp 2 de ${cliente.nombre}`,
+          }));
         return (
           <div key={cliente.id} className="mb-5">
             <div className="mb-2 flex items-center justify-between gap-2">
@@ -113,18 +119,23 @@ function DogListSection({ clientes, mascotasByCliente, walkingIds, onIniciar }: 
               >
                 {cliente.nombre}
               </h3>
-              {enlaceWhatsApp && (
-                <a
-                  href={enlaceWhatsApp.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  aria-label={`WhatsApp de ${cliente.nombre}`}
-                  className="inline-flex items-center rounded-full border border-hairline
-                    px-3 py-1 text-[13px] font-medium text-ink no-underline transition-colors
-                    hover:bg-surface-soft"
-                >
-                  WhatsApp
-                </a>
+              {enlacesWhatsApp.length > 0 && (
+                <div className="flex flex-wrap items-center justify-end gap-1.5">
+                  {enlacesWhatsApp.map((enlace) => (
+                    <a
+                      key={enlace.label}
+                      href={enlace.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label={enlace.ariaLabel}
+                      className="inline-flex items-center rounded-full border border-hairline
+                        px-3 py-1 text-[13px] font-medium text-ink no-underline transition-colors
+                        hover:bg-surface-soft"
+                    >
+                      {enlace.label}
+                    </a>
+                  ))}
+                </div>
               )}
             </div>
             <ul role="list" className="flex flex-col gap-2">
@@ -275,6 +286,7 @@ function TerminarModalView({
 
 export function PaseosScreen({ now = () => new Date() }: PaseosScreenProps) {
   const { clientes, mascotas, movimientosMes, iniciarPaseo, terminarPaseo } = useAppState();
+  const navigate = useNavigate();
   const reduce = useReducedMotion() ?? false;
   const [, forceUpdate] = useState(0);
   const nowRef = useRef(now);
@@ -329,8 +341,11 @@ export function PaseosScreen({ now = () => new Date() }: PaseosScreenProps) {
     setModal(null);
   }
 
-  // Group active mascotas by cliente
-  const activeMascotas = mascotas.filter((m) => m.activa);
+  // Group active mascotas by cliente. Dogs of deactivated clients are hidden.
+  const clienteActivoIds = new Set(clientes.filter((c) => c.activo).map((c) => c.id));
+  const activeMascotas = mascotas.filter(
+    (m) => m.activa && clienteActivoIds.has(m.clienteId),
+  );
   const mascotasByCliente = new Map<string, Mascota[]>();
   for (const m of activeMascotas) {
     const arr = mascotasByCliente.get(m.clienteId) ?? [];
@@ -367,6 +382,22 @@ export function PaseosScreen({ now = () => new Date() }: PaseosScreenProps) {
           walkingIds={activeWalkMascotaIds}
           onIniciar={(id) => void handleIniciar(id)}
         />
+      )}
+
+      {activeMovs.length === 0 && mascotasByCliente.size === 0 && (
+        <div className="flex flex-col items-center gap-3 py-16 text-center">
+          <p className="text-base font-medium text-ink">
+            {clientes.length === 0 ? "Aún no tienes clientes" : "No hay mascotas para pasear"}
+          </p>
+          <p className="max-w-xs text-sm text-muted">
+            {clientes.length === 0
+              ? "Agrega tu primer cliente y su mascota para empezar a registrar paseos."
+              : "Agrega una mascota a tus clientes para empezar a registrar paseos."}
+          </p>
+          <Button type="button" onClick={() => void navigate("/clientes")}>
+            {clientes.length === 0 ? "Agregar cliente" : "Ir a Clientes"}
+          </Button>
+        </div>
       )}
 
       <AnimatePresence>

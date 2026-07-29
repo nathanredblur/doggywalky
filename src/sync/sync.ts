@@ -43,7 +43,10 @@ export interface SyncLocal {
   addClienteConLink: (id: string) => Promise<void>;
   getSaldosIniciales: () => Promise<SaldoInicial[]>;
   putSaldoInicial: (s: SaldoInicial) => Promise<void>;
+  clearClientes: () => Promise<void>;
+  clearMascotas: () => Promise<void>;
   clearMovimientos: () => Promise<void>;
+  clearSaldosIniciales: () => Promise<void>;
   clearSyncCursor: () => Promise<void>;
 }
 
@@ -59,7 +62,13 @@ export interface SyncDeps {
 export interface Sync {
   pushPending(): Promise<void>;
   refresh(): Promise<void>;
-  ensurePeriodo(): Promise<void>;
+  /**
+   * Ensure the year spreadsheet, current-month tab and Saldos_Iniciales exist.
+   * Returns the resolved app `folderId` so callers reuse it instead of issuing a
+   * second `ensureFolder` — a duplicate Drive search that can race the just-made
+   * folder (eventually-consistent index) and create a duplicate app folder.
+   */
+  ensurePeriodo(): Promise<{ folderId: string }>;
   rebuildFromSheet(): Promise<void>;
 }
 
@@ -469,7 +478,7 @@ export function createSync(deps: SyncDeps): Sync {
       // Write Saldos_Iniciales for the current month only if none exist yet.
       const existingSaldos = await deps.local.getSaldosIniciales();
       const alreadyHasMes = existingSaldos.some((s) => s.mes === mes);
-      if (alreadyHasMes) return;
+      if (alreadyHasMes) return { folderId };
 
       const clientes = await deps.local.getClientes();
       const allMovimientos = await deps.local.getMovimientos();
@@ -482,12 +491,19 @@ export function createSync(deps: SyncDeps): Sync {
       if (rows.length > 0) {
         await deps.sheets.appendRows(spreadsheetId, TABS.saldosIniciales, rows);
       }
+
+      return { folderId };
     },
 
     // ── rebuildFromSheet ──────────────────────────────────────────────────────
     // Manual recovery: treat the Sheet as authoritative. Flush pending local
-    // changes FIRST so nothing is lost, then wipe local movimientos + the sync
-    // cursor and re-read the Sheet in full. Order is critical.
+    // changes FIRST so nothing is lost, then wipe ALL Sheet-derived local data
+    // (clientes, mascotas, movimientos, saldos iniciales) + the sync cursor and
+    // re-read the Sheet in full. This drops rows deleted directly in the Sheet,
+    // which a plain refresh (upsert-only) would leave behind. Order is critical.
+    //
+    // Local-only state that the Sheet cannot restore is intentionally kept:
+    // the public-link set (clientesConLink) and in-progress active walks.
     //
     // Calls the unguarded doPush/doRefresh bodies directly (not the coalescing
     // public methods): otherwise an ambient focus/visibility refresh in flight —
@@ -496,7 +512,10 @@ export function createSync(deps: SyncDeps): Sync {
     // guarantee.
     async rebuildFromSheet() {
       await doPush();
+      await deps.local.clearClientes();
+      await deps.local.clearMascotas();
       await deps.local.clearMovimientos();
+      await deps.local.clearSaldosIniciales();
       await deps.local.clearSyncCursor();
       await doRefresh();
     },
