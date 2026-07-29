@@ -7,6 +7,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // so the routing/auth bootstrap in App is exercised for real. The auth and sync
 // entry points are shared vi.fn()s so each test can reconfigure them (which
 // account, whether rebuild fails) and assert on how enterApp orchestrates them.
+// Every field's implementation MUST be (re)set in beforeEach: singletonsCache in
+// App persists across tests, so createSync/createAuth run once, and clearAllMocks
+// only clears call history — not implementations.
 const mocks = vi.hoisted(() => ({
   getUser: vi.fn(),
   signInSilently: vi.fn(),

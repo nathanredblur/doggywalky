@@ -503,6 +503,19 @@ export function createSync(deps: SyncDeps): Sync {
     return { folderId };
   }
 
+  // Wipe every local store that is a projection of the Sheet (clientes,
+  // mascotas, movimientos, saldos iniciales) plus the sync cursor, so the next
+  // doRefresh re-reads the Sheet from scratch. Local-only state the Sheet cannot
+  // restore — the public-link set (clientesConLink) and in-progress active
+  // walks — is intentionally NOT cleared here; callers handle those per case.
+  async function clearSheetDerivedLocal(): Promise<void> {
+    await deps.local.clearClientes();
+    await deps.local.clearMascotas();
+    await deps.local.clearMovimientos();
+    await deps.local.clearSaldosIniciales();
+    await deps.local.clearSyncCursor();
+  }
+
   return {
     // ── pushPending ─────────────────────────────────────────────────────────
 
@@ -544,20 +557,12 @@ export function createSync(deps: SyncDeps): Sync {
       if (push) {
         const { folderId } = await doEnsurePeriodo();
         await doPush();
-        await deps.local.clearClientes();
-        await deps.local.clearMascotas();
-        await deps.local.clearMovimientos();
-        await deps.local.clearSaldosIniciales();
-        await deps.local.clearSyncCursor();
+        await clearSheetDerivedLocal();
         await doRefresh();
         return { folderId };
       }
       await deps.outbox.clear();
-      await deps.local.clearClientes();
-      await deps.local.clearMascotas();
-      await deps.local.clearMovimientos();
-      await deps.local.clearSaldosIniciales();
-      await deps.local.clearSyncCursor();
+      await clearSheetDerivedLocal();
       deps.local.clearActiveWalks();
       const { folderId } = await doEnsurePeriodo();
       await doRefresh();
@@ -581,11 +586,7 @@ export function createSync(deps: SyncDeps): Sync {
     // guarantee.
     async rebuildFromSheet() {
       await doPush();
-      await deps.local.clearClientes();
-      await deps.local.clearMascotas();
-      await deps.local.clearMovimientos();
-      await deps.local.clearSaldosIniciales();
-      await deps.local.clearSyncCursor();
+      await clearSheetDerivedLocal();
       await doRefresh();
     },
   };
