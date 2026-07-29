@@ -2,7 +2,12 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { VitePWA } from "vite-plugin-pwa";
+import { readFileSync } from "node:fs";
 import path from "path";
+
+const { version } = JSON.parse(
+  readFileSync(new URL("./package.json", import.meta.url), "utf-8"),
+) as { version: string };
 
 const GOOGLE_ORIGINS = [
   /^https:\/\/sheets\.googleapis\.com/,
@@ -13,13 +18,20 @@ const GOOGLE_ORIGINS = [
 
 // https://vite.dev/config/
 export default defineConfig({
+  define: {
+    __APP_VERSION__: JSON.stringify(version),
+  },
   plugins: [
     react(),
     tailwindcss(),
     VitePWA({
-      registerType: "autoUpdate",
+      // "prompt": the new SW waits until the user opts in via the in-app
+      // banner (see UpdatePrompt). We register it ourselves through
+      // virtual:pwa-register/react, so disable the auto-injected script.
+      registerType: "prompt",
+      injectRegister: null,
       manifest: {
-        name: "DogWalks Tracker",
+        name: "DogWalks",
         short_name: "DogWalks",
         description: "Registra paseos, clientes y cobros para paseadores de perros",
         display: "standalone",

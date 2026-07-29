@@ -4,11 +4,43 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>DogWalks Tracker</title>
+    <title>DogWalks</title>
+    <meta
+      name="description"
+      content="DogWalks es una app web para paseadores de perros: registrá clientes y sus mascotas, controlá paseos y horas, calculá el saldo de cada cliente y compartí un resumen por WhatsApp. Tus datos se guardan en tu propia cuenta de Google Drive."
+    />
     <script src="https://accounts.google.com/gsi/client" async></script>
   </head>
   <body>
-    <div id="root"></div>
+    <!--
+      Static fallback describing the app for crawlers that don't run JS (e.g.
+      Google's OAuth home-page review). React replaces this on mount.
+    -->
+    <div id="root">
+      <main
+        style="
+          max-width: 640px;
+          margin: 0 auto;
+          padding: 2.5rem 1.25rem;
+          font-family: system-ui, sans-serif;
+          line-height: 1.6;
+          color: #222;
+        "
+      >
+        <h1>DogWalks</h1>
+        <p>
+          <strong>DogWalks</strong> es una aplicación web para paseadores de perros.
+          Permite registrar clientes y sus mascotas, llevar el control de los paseos y las
+          horas, calcular el saldo o balance de cada cliente y compartir un resumen por
+          WhatsApp.
+        </p>
+        <p>
+          Los datos se guardan en tu propia cuenta de Google Drive. Para usarla, iniciá sesión
+          con tu cuenta de Google.
+        </p>
+        <p><a href="/privacidad">Política de privacidad</a></p>
+      </main>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
