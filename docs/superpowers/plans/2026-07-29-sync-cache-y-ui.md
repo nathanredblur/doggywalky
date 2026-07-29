@@ -66,11 +66,12 @@ Expected: FAIL — `outbox.clear is not a function`.
 
 - [ ] **Step 3: Implementar `clear()`**
 
-En `src/store/outbox.ts`, dentro de la clase `Outbox`, agregar (el nombre del object store es el que ya usa la clase — verificar en el archivo, p. ej. `"ops"`):
+En `src/store/outbox.ts`, dentro de la clase `Outbox`, agregar (el object store se
+llama `"outbox"` — confirmado en `outbox.ts:32`):
 
 ```ts
 async clear(): Promise<void> {
-  await this.conn.clear("ops");
+  await this.conn.clear("outbox");
 }
 ```
 
@@ -194,6 +195,12 @@ describe("doPush disparity guard (Feature B)", () => {
     // Tras refresh, readTab del tab del mes devuelve más filas que cursor.lastRow → throw.
     // Assert: outbox.markSynced NO se llamó; el error se propaga.
   });
+
+  it("NO lanza al primer push de un mes nuevo (cursor.mes es el mes anterior)", async () => {
+    // cursor.mes = mes previo, modifiedTime coincide → doRefresh early-return.
+    // El chequeo de fila se OMITE porque cursor.mes !== mesActual (es rollover).
+    // Assert: no throw; el op se aplica y se marca synced.
+  });
 });
 ```
 
@@ -219,25 +226,24 @@ async function doPush(): Promise<void> {
     // re-alinea el cursor si cambió, para no escribir sobre una vista vieja.
     await doRefresh();
 
-    // Verificación explícita de la última fila: tras reconciliar, el cursor del
-    // mes actual debe reflejar el conteo real del tab. Si no cuadra (otra
-    // sesión escribió en la ventana de la carrera), no escribimos: se propaga
-    // el error, los ops quedan pendientes y AuthenticatedShell marca el estado
-    // de error de sync.
+    // Verificación explícita de la última fila, SOLO cuando el cursor ya
+    // corresponde al mes actual. Un cursor de otro mes es un rollover (no una
+    // disparidad) y no debe bloquear; el cursor ausente ya quedó poblado por el
+    // doRefresh de arriba. Si el conteo no cuadra estando en el mes actual, otra
+    // sesión escribió en la ventana de la carrera: no escribimos, se propaga el
+    // error, los ops quedan pendientes y AuthenticatedShell marca el estado de
+    // error de sync.
     const mesActual = mesDe(deps.now().toISOString());
-    const tabActual = movimientosTab(mesActual);
-    const filasActuales = await deps.sheets.readTab(spreadsheetId, tabActual);
     const cursorActual = await deps.local.getSyncCursor();
-    if (
-      !cursorActual ||
-      cursorActual.mes !== mesActual ||
-      filasActuales.length !== cursorActual.lastRow
-    ) {
-      throw new Error(
-        `Disparidad de sincronización en ${mesActual}: el Sheet tiene ` +
-          `${filasActuales.length} filas y el cursor esperaba ` +
-          `${cursorActual?.lastRow ?? 0}. Reintenta en unos segundos.`,
-      );
+    if (cursorActual && cursorActual.mes === mesActual) {
+      const filasActuales = await deps.sheets.readTab(spreadsheetId, movimientosTab(mesActual));
+      if (filasActuales.length !== cursorActual.lastRow) {
+        throw new Error(
+          `Disparidad de sincronización en ${mesActual}: el Sheet tiene ` +
+            `${filasActuales.length} filas y el cursor esperaba ` +
+            `${cursorActual.lastRow}. Reintenta en unos segundos.`,
+        );
+      }
     }
   }
 
@@ -323,16 +329,32 @@ export interface Sync {
 }
 ```
 
-- [ ] **Step 4: Implementar en `createSync`**
+- [ ] **Step 4a: Extraer el cuerpo de `ensurePeriodo` a un closure**
 
-Agregar el método al objeto retornado (usa `ensurePeriodo` del propio objeto vía una función interna o `this`-free helper; extraer el cuerpo de `ensurePeriodo` a una función `doEnsurePeriodo()` si hace falta llamarlo internamente sin `this`):
+Para seguir el estilo del archivo (`doPush`/`doRefresh`/`resolveWorkspace` son closures que se llaman directo, nunca vía `this`), mover el cuerpo actual del método `ensurePeriodo` a un closure en el scope de `createSync`:
+
+```ts
+async function doEnsurePeriodo(): Promise<{ folderId: string }> {
+  // …exactamente el cuerpo actual del método ensurePeriodo (sync.ts:456-496)…
+}
+```
+
+Y que el método público delegue:
+
+```ts
+async ensurePeriodo() {
+  return doEnsurePeriodo();
+},
+```
+
+- [ ] **Step 4b: Implementar `rebuildForLogin` usando el closure**
 
 ```ts
 async rebuildForLogin({ push }) {
   if (push) {
     // Misma cuenta: ensurePeriodo primero (rollover intacto), luego push,
     // luego limpiar y re-leer.
-    const { folderId } = await this.ensurePeriodo();
+    const { folderId } = await doEnsurePeriodo();
     await doPush();
     await deps.local.clearClientes();
     await deps.local.clearMascotas();
@@ -351,13 +373,11 @@ async rebuildForLogin({ push }) {
   await deps.local.clearSaldosIniciales();
   await deps.local.clearSyncCursor();
   deps.local.clearActiveWalks();
-  const { folderId } = await this.ensurePeriodo();
+  const { folderId } = await doEnsurePeriodo();
   await doRefresh();
   return { folderId };
 }
 ```
-
-Si `this.ensurePeriodo` no es accesible dentro del objeto literal, extraer el cuerpo actual de `ensurePeriodo` a `async function doEnsurePeriodo(): Promise<{ folderId: string }>` en el scope de `createSync` y que tanto `ensurePeriodo` como `rebuildForLogin` lo llamen.
 
 - [ ] **Step 5: Correr y verificar que pasan**
 
