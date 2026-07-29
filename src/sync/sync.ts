@@ -71,6 +71,14 @@ export interface Sync {
    * folder (eventually-consistent index) and create a duplicate app folder.
    */
   ensurePeriodo(): Promise<{ folderId: string }>;
+  /**
+   * Rebuild the local cache for a fresh interactive login. `push: true` (same
+   * account) flushes pending changes before wiping and re-reading; `push: false`
+   * (a different account) discards the pending outbox and active walks instead
+   * of pushing them to the new account's sheet. `ensurePeriodo` runs before any
+   * workspace resolution so a year-boundary rollover is not skipped.
+   */
+  rebuildForLogin(opts: { push: boolean }): Promise<{ folderId: string }>;
   rebuildFromSheet(): Promise<void>;
 }
 
@@ -453,6 +461,48 @@ export function createSync(deps: SyncDeps): Sync {
     await deps.local.setSyncCursor({ modifiedTime: remoteModified, mes, lastRow });
   }
 
+  async function doEnsurePeriodo(): Promise<{ folderId: string }> {
+    const folderId = await deps.drive.ensureFolder();
+    const year = deps.now().getUTCFullYear();
+
+    // Detect whether the current year's spreadsheet already existed *before*
+    // ensureWorkspace creates it — a fresh year triggers yearly rollover.
+    const preExisting = await deps.sheets.findWorkspace(year, folderId);
+    const { spreadsheetId } = await deps.sheets.ensureWorkspace(year, folderId);
+
+    if (preExisting === null) {
+      await rolloverFromPriorYear(year, folderId, spreadsheetId);
+    }
+
+    const mes = mesDe(deps.now().toISOString());
+
+    // Ensure the current month Movimientos tab exists.
+    const tab = movimientosTab(mes);
+    const tabCreated = await deps.sheets.ensureTab(spreadsheetId, tab);
+    if (tabCreated) {
+      await deps.sheets.appendRows(spreadsheetId, tab, [[...HEADERS.movimientos]]);
+    }
+
+    // Write Saldos_Iniciales for the current month only if none exist yet.
+    const existingSaldos = await deps.local.getSaldosIniciales();
+    const alreadyHasMes = existingSaldos.some((s) => s.mes === mes);
+    if (alreadyHasMes) return { folderId };
+
+    const clientes = await deps.local.getClientes();
+    const allMovimientos = await deps.local.getMovimientos();
+
+    const rows: string[][] = clientes.map((cliente) => {
+      const saldo = saldoInicialVigente(cliente.id, existingSaldos, allMovimientos, mes);
+      return saldoInicialAFila({ mes, clienteId: cliente.id, horasIniciales: saldo });
+    });
+
+    if (rows.length > 0) {
+      await deps.sheets.appendRows(spreadsheetId, TABS.saldosIniciales, rows);
+    }
+
+    return { folderId };
+  }
+
   return {
     // ── pushPending ─────────────────────────────────────────────────────────
 
@@ -487,44 +537,30 @@ export function createSync(deps: SyncDeps): Sync {
     // ── ensurePeriodo ───────────────────────────────────────────────────────
 
     async ensurePeriodo() {
-      const folderId = await deps.drive.ensureFolder();
-      const year = deps.now().getUTCFullYear();
+      return doEnsurePeriodo();
+    },
 
-      // Detect whether the current year's spreadsheet already existed *before*
-      // ensureWorkspace creates it — a fresh year triggers yearly rollover.
-      const preExisting = await deps.sheets.findWorkspace(year, folderId);
-      const { spreadsheetId } = await deps.sheets.ensureWorkspace(year, folderId);
-
-      if (preExisting === null) {
-        await rolloverFromPriorYear(year, folderId, spreadsheetId);
+    async rebuildForLogin({ push }) {
+      if (push) {
+        const { folderId } = await doEnsurePeriodo();
+        await doPush();
+        await deps.local.clearClientes();
+        await deps.local.clearMascotas();
+        await deps.local.clearMovimientos();
+        await deps.local.clearSaldosIniciales();
+        await deps.local.clearSyncCursor();
+        await doRefresh();
+        return { folderId };
       }
-
-      const mes = mesDe(deps.now().toISOString());
-
-      // Ensure the current month Movimientos tab exists.
-      const tab = movimientosTab(mes);
-      const tabCreated = await deps.sheets.ensureTab(spreadsheetId, tab);
-      if (tabCreated) {
-        await deps.sheets.appendRows(spreadsheetId, tab, [[...HEADERS.movimientos]]);
-      }
-
-      // Write Saldos_Iniciales for the current month only if none exist yet.
-      const existingSaldos = await deps.local.getSaldosIniciales();
-      const alreadyHasMes = existingSaldos.some((s) => s.mes === mes);
-      if (alreadyHasMes) return { folderId };
-
-      const clientes = await deps.local.getClientes();
-      const allMovimientos = await deps.local.getMovimientos();
-
-      const rows: string[][] = clientes.map((cliente) => {
-        const saldo = saldoInicialVigente(cliente.id, existingSaldos, allMovimientos, mes);
-        return saldoInicialAFila({ mes, clienteId: cliente.id, horasIniciales: saldo });
-      });
-
-      if (rows.length > 0) {
-        await deps.sheets.appendRows(spreadsheetId, TABS.saldosIniciales, rows);
-      }
-
+      await deps.outbox.clear();
+      await deps.local.clearClientes();
+      await deps.local.clearMascotas();
+      await deps.local.clearMovimientos();
+      await deps.local.clearSaldosIniciales();
+      await deps.local.clearSyncCursor();
+      deps.local.clearActiveWalks();
+      const { folderId } = await doEnsurePeriodo();
+      await doRefresh();
       return { folderId };
     },
 

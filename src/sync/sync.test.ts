@@ -598,6 +598,94 @@ describe("doPush disparity guard (Feature B)", () => {
   });
 });
 
+// ── rebuildForLogin (Feature A) ────────────────────────────────────────────────
+
+describe("rebuildForLogin (Feature A)", () => {
+  it("push:true — ensurePeriodo corre antes que cualquier resolución de workspace (rollover intacto)", async () => {
+    const deps = makeFakeDeps();
+    // Año nuevo sin hoja: findWorkspace(year) null → rollover corre; sin año previo.
+    (deps.sheets.findWorkspace as ReturnType<typeof vi.fn>).mockResolvedValue(null);
+    (deps.local.getSyncCursor as ReturnType<typeof vi.fn>).mockResolvedValue(undefined);
+
+    const sync = createSync(deps);
+    await sync.rebuildForLogin({ push: true });
+
+    // findWorkspace(year) se consulta ANTES de crear la hoja (detección de rollover),
+    // y el ensureWorkspace disparado por ensurePeriodo ocurre antes del primer
+    // readTab de doRefresh (sin año previo el rollover no lee tabs).
+    const findWsOrder = (deps.sheets.findWorkspace as ReturnType<typeof vi.fn>).mock
+      .invocationCallOrder[0]!;
+    const ensureWsOrder = (deps.sheets.ensureWorkspace as ReturnType<typeof vi.fn>).mock
+      .invocationCallOrder[0]!;
+    const firstReadOrder = (deps.sheets.readTab as ReturnType<typeof vi.fn>).mock
+      .invocationCallOrder[0]!;
+    expect(findWsOrder).toBeLessThan(ensureWsOrder);
+    expect(ensureWsOrder).toBeLessThan(firstReadOrder);
+  });
+
+  it("push:true — sube pendientes, limpia local y re-lee", async () => {
+    const op: Operacion = { id: "op-p", tipo: "crear_cliente", payload: makeCliente() };
+
+    const deps = makeFakeDeps();
+    (deps.outbox.pending as ReturnType<typeof vi.fn>).mockResolvedValue([op]);
+    (deps.local.getSyncCursor as ReturnType<typeof vi.fn>).mockResolvedValue(undefined);
+
+    const sync = createSync(deps);
+    await sync.rebuildForLogin({ push: true });
+
+    // Push aplicó la op pendiente.
+    expect(deps.outbox.pending).toHaveBeenCalled();
+    expect(deps.outbox.markSynced).toHaveBeenCalledWith("op-p");
+    // Limpieza local + cursor.
+    expect(deps.local.clearClientes).toHaveBeenCalledTimes(1);
+    expect(deps.local.clearMascotas).toHaveBeenCalledTimes(1);
+    expect(deps.local.clearMovimientos).toHaveBeenCalledTimes(1);
+    expect(deps.local.clearSaldosIniciales).toHaveBeenCalledTimes(1);
+    expect(deps.local.clearSyncCursor).toHaveBeenCalledTimes(1);
+    // doRefresh re-leyó tabs.
+    expect(deps.sheets.readTab).toHaveBeenCalledWith(SS_ID, TABS.clientes);
+    // push:true NO limpia outbox ni paseos activos.
+    expect(deps.outbox.clear).not.toHaveBeenCalled();
+    expect(deps.local.clearActiveWalks).not.toHaveBeenCalled();
+  });
+
+  it("push:false — NO llama doPush, limpia local+outbox+paseos activos y re-lee", async () => {
+    const deps = makeFakeDeps();
+    (deps.outbox.pending as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { id: "op-x", tipo: "crear_cliente", payload: makeCliente() },
+    ]);
+    (deps.local.getSyncCursor as ReturnType<typeof vi.fn>).mockResolvedValue(undefined);
+
+    const sync = createSync(deps);
+    await sync.rebuildForLogin({ push: false });
+
+    // Sin push: no se consulta pending ni se marca synced.
+    expect(deps.outbox.pending).not.toHaveBeenCalled();
+    expect(deps.outbox.markSynced).not.toHaveBeenCalled();
+    // Sí limpia outbox y paseos activos.
+    expect(deps.outbox.clear).toHaveBeenCalledTimes(1);
+    expect(deps.local.clearActiveWalks).toHaveBeenCalledTimes(1);
+    // Limpieza local + cursor.
+    expect(deps.local.clearClientes).toHaveBeenCalledTimes(1);
+    expect(deps.local.clearMascotas).toHaveBeenCalledTimes(1);
+    expect(deps.local.clearMovimientos).toHaveBeenCalledTimes(1);
+    expect(deps.local.clearSaldosIniciales).toHaveBeenCalledTimes(1);
+    expect(deps.local.clearSyncCursor).toHaveBeenCalledTimes(1);
+    // doRefresh re-leyó tabs.
+    expect(deps.sheets.readTab).toHaveBeenCalledWith(SS_ID, TABS.clientes);
+  });
+
+  it("devuelve el folderId de ensurePeriodo", async () => {
+    const deps = makeFakeDeps();
+    (deps.local.getSyncCursor as ReturnType<typeof vi.fn>).mockResolvedValue(undefined);
+
+    const sync = createSync(deps);
+    const result = await sync.rebuildForLogin({ push: true });
+
+    expect(result.folderId).toBe(FOLDER_ID);
+  });
+});
+
 // ── refresh ───────────────────────────────────────────────────────────────────
 
 describe("refresh – unchanged modifiedTime", () => {

@@ -32,6 +32,7 @@ function makeFakeSync(): Sync & {
       pushPendingCalls++;
     },
     async ensurePeriodo() { return { folderId: "" }; },
+    async rebuildForLogin() { return { folderId: "" }; },
     async rebuildFromSheet() {
       rebuildCalls++;
     },

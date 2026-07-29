@@ -37,6 +37,7 @@ function makeFakeSync(overrides?: Partial<Sync>): Sync {
     async refresh() {},
     async pushPending() {},
     async ensurePeriodo() { return { folderId: "" }; },
+    async rebuildForLogin() { return { folderId: "" }; },
     async rebuildFromSheet() {},
     ...overrides,
   };
