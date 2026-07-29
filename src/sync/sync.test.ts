@@ -471,6 +471,133 @@ describe("pushPending – network error stops processing", () => {
   });
 });
 
+// ── doPush disparity guard (Feature B) ─────────────────────────────────────────
+
+describe("doPush disparity guard (Feature B)", () => {
+  it("reconcilia (doRefresh) antes de aplicar ops cuando el Sheet cambió", async () => {
+    const cliente = makeCliente();
+    const op: Operacion = { id: "op-a", tipo: "crear_cliente", payload: cliente };
+    const monthTab = movimientosTab("2026-07");
+
+    const deps = makeFakeDeps();
+    (deps.outbox.pending as ReturnType<typeof vi.fn>).mockResolvedValue([op]);
+    // cursor.modifiedTime distinto del remoto → doRefresh baja tabs antes de escribir.
+    (deps.local.getSyncCursor as ReturnType<typeof vi.fn>).mockResolvedValue({
+      modifiedTime: "2026-07-01T00:00:00Z",
+      mes: "2026-07",
+      lastRow: 1,
+    });
+    (deps.sheets.getModifiedTime as ReturnType<typeof vi.fn>).mockResolvedValue(
+      "2026-07-20T09:00:00Z",
+    );
+    // El tab del mes tiene exactamente lastRow (1) filas → el chequeo cuadra, no lanza.
+    (deps.sheets.readTab as ReturnType<typeof vi.fn>).mockImplementation((_sid, tab) =>
+      tab === monthTab ? Promise.resolve([[...HEADERS.movimientos]]) : Promise.resolve([]),
+    );
+
+    const sync = createSync(deps);
+    await sync.pushPending();
+
+    // readTab de Clientes (parte del refresh) ocurre ANTES del appendRows del op.
+    const readCalls = (deps.sheets.readTab as ReturnType<typeof vi.fn>).mock.calls;
+    const readOrders = (deps.sheets.readTab as ReturnType<typeof vi.fn>).mock.invocationCallOrder;
+    const clientesIdx = readCalls.findIndex(([, tab]) => tab === TABS.clientes);
+    expect(clientesIdx).toBeGreaterThanOrEqual(0);
+    const appendOrder = (deps.sheets.appendRows as ReturnType<typeof vi.fn>).mock
+      .invocationCallOrder[0]!;
+    expect(readOrders[clientesIdx]!).toBeLessThan(appendOrder);
+    expect(deps.outbox.markSynced).toHaveBeenCalledWith("op-a");
+  });
+
+  it("no reconcilia de más cuando modifiedTime coincide", async () => {
+    const cliente = makeCliente();
+    const op: Operacion = { id: "op-b", tipo: "crear_cliente", payload: cliente };
+    const monthTab = movimientosTab("2026-07");
+
+    const deps = makeFakeDeps();
+    (deps.outbox.pending as ReturnType<typeof vi.fn>).mockResolvedValue([op]);
+    // cursor.modifiedTime === remoto → doRefresh early-return; igual verifica la última fila.
+    (deps.local.getSyncCursor as ReturnType<typeof vi.fn>).mockResolvedValue({
+      modifiedTime: "2026-07-20T09:00:00Z",
+      mes: "2026-07",
+      lastRow: 1,
+    });
+    (deps.sheets.getModifiedTime as ReturnType<typeof vi.fn>).mockResolvedValue(
+      "2026-07-20T09:00:00Z",
+    );
+    (deps.sheets.readTab as ReturnType<typeof vi.fn>).mockImplementation((_sid, tab) =>
+      tab === monthTab ? Promise.resolve([[...HEADERS.movimientos]]) : Promise.resolve([]),
+    );
+
+    const sync = createSync(deps);
+    await sync.pushPending();
+
+    // doRefresh hizo early-return: no leyó Clientes/Mascotas/Saldos.
+    expect(deps.sheets.readTab).not.toHaveBeenCalledWith(SS_ID, TABS.clientes);
+    // Pero el guard SÍ verificó el tab del mes actual.
+    expect(deps.sheets.readTab).toHaveBeenCalledWith(SS_ID, monthTab);
+    expect(deps.outbox.markSynced).toHaveBeenCalledWith("op-b");
+  });
+
+  it("lanza y NO marca synced si la última fila no cuadra tras refrescar", async () => {
+    const cliente = makeCliente();
+    const op: Operacion = { id: "op-c", tipo: "crear_cliente", payload: cliente };
+    const monthTab = movimientosTab("2026-07");
+
+    const deps = makeFakeDeps();
+    (deps.outbox.pending as ReturnType<typeof vi.fn>).mockResolvedValue([op]);
+    (deps.local.getSyncCursor as ReturnType<typeof vi.fn>).mockResolvedValue({
+      modifiedTime: "2026-07-20T09:00:00Z",
+      mes: "2026-07",
+      lastRow: 2,
+    });
+    (deps.sheets.getModifiedTime as ReturnType<typeof vi.fn>).mockResolvedValue(
+      "2026-07-20T09:00:00Z",
+    );
+    // Tras refresh, el tab del mes tiene más filas que cursor.lastRow → disparidad → throw.
+    (deps.sheets.readTab as ReturnType<typeof vi.fn>).mockImplementation((_sid, tab) =>
+      tab === monthTab
+        ? Promise.resolve([[...HEADERS.movimientos], ["r1"], ["r2"], ["r3"]])
+        : Promise.resolve([]),
+    );
+
+    const sync = createSync(deps);
+    await expect(sync.pushPending()).rejects.toThrow(/Disparidad de sincronización/);
+
+    expect(deps.outbox.markSynced).not.toHaveBeenCalled();
+  });
+
+  it("NO lanza al primer push de un mes nuevo (cursor.mes es el mes anterior)", async () => {
+    const cliente = makeCliente();
+    const op: Operacion = { id: "op-d", tipo: "crear_cliente", payload: cliente };
+    const monthTab = movimientosTab("2026-07");
+
+    const deps = makeFakeDeps();
+    (deps.outbox.pending as ReturnType<typeof vi.fn>).mockResolvedValue([op]);
+    // cursor.mes = mes previo, modifiedTime coincide → doRefresh early-return y el
+    // chequeo de fila se OMITE porque cursor.mes !== mesActual (es rollover).
+    (deps.local.getSyncCursor as ReturnType<typeof vi.fn>).mockResolvedValue({
+      modifiedTime: "2026-07-20T09:00:00Z",
+      mes: "2026-06",
+      lastRow: 10,
+    });
+    (deps.sheets.getModifiedTime as ReturnType<typeof vi.fn>).mockResolvedValue(
+      "2026-07-20T09:00:00Z",
+    );
+
+    const sync = createSync(deps);
+    await sync.pushPending();
+
+    // No throw; el op se aplica y se marca synced.
+    expect(deps.sheets.appendRows).toHaveBeenCalledWith(SS_ID, TABS.clientes, [
+      clienteAFila(cliente),
+    ]);
+    expect(deps.outbox.markSynced).toHaveBeenCalledWith("op-d");
+    // El tab del mes nunca se leyó para verificar (chequeo omitido por rollover).
+    expect(deps.sheets.readTab).not.toHaveBeenCalledWith(SS_ID, monthTab);
+  });
+});
+
 // ── refresh ───────────────────────────────────────────────────────────────────
 
 describe("refresh – unchanged modifiedTime", () => {
@@ -679,10 +806,13 @@ describe("rebuildFromSheet", () => {
       (deps.local.clearClientes as ReturnType<typeof vi.fn>).mock.invocationCallOrder[0]!;
     const clearCursorOrder =
       (deps.local.clearSyncCursor as ReturnType<typeof vi.fn>).mock.invocationCallOrder[0]!;
-    // getModifiedTime is called ONLY by refresh (not pushPending), so it cleanly
-    // marks the start of the authoritative re-read — it must come after the clears.
-    const refreshStartOrder =
-      (deps.sheets.getModifiedTime as ReturnType<typeof vi.fn>).mock.invocationCallOrder[0]!;
+    // getModifiedTime is now called twice: first by pushPending's reconcile-before-
+    // write (Feature B), then by the authoritative re-read after the clears. The
+    // LAST call marks the start of that authoritative re-read — it must come after
+    // the clears.
+    const getModifiedOrders = (deps.sheets.getModifiedTime as ReturnType<typeof vi.fn>).mock
+      .invocationCallOrder;
+    const refreshStartOrder = getModifiedOrders[getModifiedOrders.length - 1]!;
 
     expect(markSyncedOrder).toBeLessThan(clearClientesOrder);
     expect(clearClientesOrder).toBeLessThan(clearCursorOrder);

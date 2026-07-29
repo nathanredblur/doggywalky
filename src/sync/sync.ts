@@ -329,6 +329,31 @@ export function createSync(deps: SyncDeps): Sync {
   async function doPush(): Promise<void> {
     const { spreadsheetId, folderId } = await resolveWorkspace();
     const ops = await deps.outbox.pending();
+
+    if (ops.length > 0) {
+      // Feature B: reconciliar con el remoto antes de escribir. doRefresh hace
+      // early-return si modifiedTime no cambió (barato), o baja el remoto y
+      // re-alinea el cursor si cambió, para no escribir sobre una vista vieja.
+      await doRefresh();
+
+      // Verificación explícita de la última fila, SOLO cuando el cursor ya
+      // corresponde al mes actual. Un cursor de otro mes es un rollover (no una
+      // disparidad) y no debe bloquear; el cursor ausente ya quedó poblado por el
+      // doRefresh de arriba.
+      const mesActual = mesDe(deps.now().toISOString());
+      const cursorActual = await deps.local.getSyncCursor();
+      if (cursorActual && cursorActual.mes === mesActual) {
+        const filasActuales = await deps.sheets.readTab(spreadsheetId, movimientosTab(mesActual));
+        if (filasActuales.length !== cursorActual.lastRow) {
+          throw new Error(
+            `Disparidad de sincronización en ${mesActual}: el Sheet tiene ` +
+              `${filasActuales.length} filas y el cursor esperaba ` +
+              `${cursorActual.lastRow}. Reintenta en unos segundos.`,
+          );
+        }
+      }
+    }
+
     const linkedClients = new Set(await deps.local.getClientesConLink());
     const nowIso = deps.now().toISOString();
 
