@@ -14,7 +14,7 @@ import { AyudaScreen } from "@/ui/AyudaScreen";
 import { UpdatePrompt } from "@/ui/components/UpdatePrompt";
 import { LoginScreen } from "@/ui/LoginScreen";
 import { SignInErrorNotice, type SignInError } from "@/ui/components/SignInErrorNotice";
-import { classifySignInError } from "@/google/errors";
+import { classifySignInError, type SignInErrorCode } from "@/google/errors";
 import { AppStateProvider } from "@/app/AppState";
 import { LocalStore } from "@/store/localStore";
 import { Outbox } from "@/store/outbox";
@@ -248,8 +248,8 @@ function BusyScreen({ message }: { message: string }) {
       >
         <h1 className="text-[28px] font-bold tracking-tight text-ink">DogWalks</h1>
         <p className="max-w-xs text-sm text-muted">
-          App para paseadores de perros: registrá clientes y mascotas, controlá paseos y horas,
-          y llevá el balance de cada cliente.
+          App para paseadores de perros: registra clientes y mascotas, controla paseos y horas,
+          y lleva el balance de cada cliente.
         </p>
         <span
           className="h-8 w-8 animate-spin rounded-full border-[3px] border-hairline
@@ -260,6 +260,18 @@ function BusyScreen({ message }: { message: string }) {
       </div>
     </main>
   );
+}
+
+// Report a failed sign-in. Expected, user-actionable outcomes (wrong or
+// read-only account, full Drive, offline, blocked popup) are tracked as a plain
+// event; only a truly unexpected `generic` failure goes to error tracking, so
+// it stays signal instead of noise.
+function reportSignInFailure(err: unknown, context: string, code: SignInErrorCode): void {
+  if (code === "generic") {
+    posthog.captureException(err, { context, code });
+  } else {
+    posthog.capture("sign_in_blocked", { context, code });
+  }
 }
 
 // ── LoginGate — handles the sign-in flow and gates on auth ────────────────────
@@ -328,7 +340,7 @@ function LoginGate() {
         // spreadsheet. Classify it, report it, and surface a guided notice
         // instead of dropping the user on a bare login screen.
         const code = classifySignInError(err);
-        posthog.captureException(err, { context: "sign_in_silent", code });
+        reportSignInFailure(err, "sign_in_silent", code);
         setSignInError({ code, message: err instanceof Error ? err.message : String(err) });
       }
       localStorage.removeItem(SIGNED_IN_KEY);
@@ -360,7 +372,7 @@ function LoginGate() {
         // the error is reachable (and the busy spinner stops).
         setAuthStatus("needs-login");
         const code = classifySignInError(err);
-        posthog.captureException(err, { context: "sign_in", code });
+        reportSignInFailure(err, "sign_in", code);
         setSignInError({ code, message: err instanceof Error ? err.message : String(err) });
         setSigningIn(false);
       }
