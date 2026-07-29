@@ -36,6 +36,12 @@ import type { Outbox as OutboxType } from "@/store/outbox";
 // only signals that a silent re-auth is worth attempting on load.
 const SIGNED_IN_KEY = "dogwalks:signed_in";
 
+// The stable Google subject of the account whose data currently fills the local
+// cache. On an interactive login we compare it to the account that just signed
+// in to decide whether pending changes are safe to push (same account) or must
+// be discarded (a different account, whose sheet they don't belong to).
+const OWNER_ID_KEY = "dogwalks:owner_id";
+
 // ── Singleton infrastructure (created once, lives for the app lifetime) ───────
 
 interface AppSingletons {
@@ -295,27 +301,44 @@ function LoginGate() {
   // Runs the post-sign-in flow shared by interactive and silent sign-in.
   // Does not navigate: the router keeps the current URL, so a deep-link reload
   // (e.g. /balance) survives silent re-auth instead of bouncing to home.
-  const enterApp = useCallback(async (s: AppSingletons): Promise<void> => {
-    // The stable Google subject is available immediately after authentication,
-    // so identify before setup work can report errors. Email and name remain
-    // person properties rather than event properties.
-    const user = await s.auth.getUser();
-    posthog.identify(user.id, {
-      ...(user.email !== undefined ? { email: user.email } : {}),
-      ...(user.name !== undefined ? { name: user.name } : {}),
-    });
+  const enterApp = useCallback(
+    async (s: AppSingletons, interactive: boolean): Promise<void> => {
+      // The stable Google subject is available immediately after authentication,
+      // so identify before setup work can report errors. Email and name remain
+      // person properties rather than event properties.
+      const user = await s.auth.getUser();
+      posthog.identify(user.id, {
+        ...(user.email !== undefined ? { email: user.email } : {}),
+        ...(user.name !== undefined ? { name: user.name } : {}),
+      });
 
-    // Surface the setup work so the user sees progress instead of a frozen
-    // login screen while the folder/spreadsheet/month tab are created.
-    setAuthStatus("entering");
-    // ensurePeriodo creates the year spreadsheet, the current month tab, and
-    // writes Saldos_Iniciales — must complete before we enter the app. It also
-    // returns the app folderId (reused here instead of a second ensureFolder
-    // call, which could race the just-created folder and duplicate it).
-    const { folderId: folder } = await s.sync.ensurePeriodo();
-    setFolderId(folder);
-    setAuthStatus("signed-in");
-  }, []);
+      // Surface the setup work so the user sees progress instead of a frozen
+      // login screen while the folder/spreadsheet/month tab are created.
+      setAuthStatus("entering");
+      if (interactive) {
+        // A fresh interactive login rebuilds the local cache. Push pending
+        // changes only when the same account signs back in; a different account
+        // must discard them (they belong to the previous account's sheet).
+        // owner_id is written only after the rebuild succeeds, so a failure
+        // leaves it pointing at the previous account for the retry.
+        const prevOwner = localStorage.getItem(OWNER_ID_KEY);
+        const sameAccount = prevOwner !== null && prevOwner === user.id;
+        const { folderId: folder } = await s.sync.rebuildForLogin({ push: sameAccount });
+        localStorage.setItem(OWNER_ID_KEY, user.id);
+        setFolderId(folder);
+      } else {
+        // ensurePeriodo creates the year spreadsheet, the current month tab, and
+        // writes Saldos_Iniciales — must complete before we enter the app. It
+        // also returns the app folderId (reused here instead of a second
+        // ensureFolder call, which could race the just-created folder and
+        // duplicate it).
+        const { folderId: folder } = await s.sync.ensurePeriodo();
+        setFolderId(folder);
+      }
+      setAuthStatus("signed-in");
+    },
+    [],
+  );
 
   // Initialise IDB + auth, then attempt a silent re-auth when the persisted
   // hint says the user signed in before. Falls back to the login screen.
@@ -331,7 +354,7 @@ function LoginGate() {
       }
       try {
         if (await s.auth.signInSilently()) {
-          await enterApp(s);
+          await enterApp(s, false);
           return;
         }
       } catch (err) {
@@ -366,7 +389,7 @@ function LoginGate() {
         localStorage.setItem(SIGNED_IN_KEY, "1");
         // enterApp switches to the "entering" busy screen; on success the login
         // screen unmounts, so signingIn only needs resetting on failure below.
-        await enterApp(singletons);
+        await enterApp(singletons, true);
       } catch (err) {
         // enterApp left authStatus at "entering"; return to the login screen so
         // the error is reachable (and the busy spinner stops).
