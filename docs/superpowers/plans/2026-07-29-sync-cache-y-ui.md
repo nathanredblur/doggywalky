@@ -6,7 +6,7 @@
 
 **Architecture:** El sync (`src/sync/sync.ts`) gana un método `rebuildForLogin({push})` que respeta la invariante "`ensurePeriodo` primero" para no romper el rollover de año, y una guarda de disparidad en `doPush` que reconcilia contra el Sheet antes de escribir. `App.tsx` orquesta el rebuild por cuenta comparando un `owner_id` en `localStorage`. Los ajustes de UI son cambios locales a componentes existentes.
 
-**Tech Stack:** React 19 + Vite + TS, Vitest + Testing Library, IndexedDB (idb), Tailwind v4, Motion. Gates: `pnpm tsc --noEmit`, `pnpm lint`, `pnpm vitest run`.
+**Tech Stack:** React 19 + Vite + TS, Vitest + Testing Library, IndexedDB (idb), Tailwind v4, Motion. Gates: `pnpm typecheck`, `pnpm lint`, `pnpm vitest run`.
 
 **Spec:** `docs/superpowers/specs/2026-07-29-sync-cache-y-ui-design.md`
 
@@ -94,7 +94,7 @@ export interface SyncOutbox {
 
 - [ ] **Step 6: Gates + commit**
 
-Run: `pnpm tsc --noEmit && pnpm lint && pnpm vitest run src/store/outbox.test.ts`
+Run: `pnpm typecheck && pnpm lint && pnpm vitest run src/store/outbox.test.ts`
 Expected: todo verde.
 
 ```bash
@@ -158,7 +158,7 @@ En `src/sync/sync.ts`, en `interface SyncLocal`, agregar junto a los otros `clea
 
 - [ ] **Step 6: Gates + commit**
 
-Run: `pnpm tsc --noEmit && pnpm lint && pnpm vitest run src/store/localStore.test.ts`
+Run: `pnpm typecheck && pnpm lint && pnpm vitest run src/store/localStore.test.ts`
 
 ```bash
 git add src/store/localStore.ts src/store/localStore.test.ts src/sync/sync.ts
@@ -266,7 +266,7 @@ Expected: PASS (revisar tests de `pushPending` que ahora disparan un `doRefresh`
 
 - [ ] **Step 6: Gates + commit**
 
-Run: `pnpm tsc --noEmit && pnpm lint && pnpm vitest run src/sync/sync.test.ts`
+Run: `pnpm typecheck && pnpm lint && pnpm vitest run src/sync/sync.test.ts`
 
 ```bash
 git add src/sync/sync.ts src/sync/sync.test.ts
@@ -386,7 +386,7 @@ Expected: PASS.
 
 - [ ] **Step 6: Gates + commit**
 
-Run: `pnpm tsc --noEmit && pnpm lint && pnpm vitest run src/sync/sync.test.ts`
+Run: `pnpm typecheck && pnpm lint && pnpm vitest run src/sync/sync.test.ts`
 
 ```bash
 git add src/sync/sync.ts src/sync/sync.test.ts
@@ -481,7 +481,7 @@ Expected: PASS.
 
 - [ ] **Step 5: Gates + commit**
 
-Run: `pnpm tsc --noEmit && pnpm lint && pnpm vitest run src/App.test.tsx`
+Run: `pnpm typecheck && pnpm lint && pnpm vitest run src/App.test.tsx`
 
 ```bash
 git add src/App.tsx src/App.test.tsx
@@ -812,7 +812,7 @@ Expected: PASS.
 
 - [ ] **Step 6: Gates finales + commit**
 
-Run: `pnpm tsc --noEmit && pnpm lint && pnpm vitest run`
+Run: `pnpm typecheck && pnpm lint && pnpm vitest run`
 Expected: toda la suite verde.
 
 ```bash
@@ -824,7 +824,7 @@ git commit -m "Move edit-client action to a header icon button"
 
 ## Verificación final
 
-- [ ] `pnpm tsc --noEmit` — sin errores.
+- [ ] `pnpm typecheck` — sin errores.
 - [ ] `pnpm lint` — sin warnings.
 - [ ] `pnpm vitest run` — toda la suite verde.
 - [ ] Revisión manual con @superpowers:verification-before-completion antes de declarar terminado.
