@@ -331,18 +331,24 @@ export function createSync(deps: SyncDeps): Sync {
     const ops = await deps.outbox.pending();
 
     if (ops.length > 0) {
-      // Feature B: reconciliar con el remoto antes de escribir. doRefresh hace
-      // early-return si modifiedTime no cambió (barato), o baja el remoto y
-      // re-alinea el cursor si cambió, para no escribir sobre una vista vieja.
+      // Feature B: reconcile with the remote before writing. doRefresh
+      // early-returns if modifiedTime is unchanged (cheap), or pulls the remote
+      // and re-aligns the cursor if it changed, so we never write over a stale view.
+      // Like the ambient refresh(), a month rollover mid-session where the
+      // current-month tab does not exist yet can make this refresh throw; that is
+      // caught upstream (App.tsx sets lastSyncError) and self-heals at the next
+      // login / ensurePeriodo.
       await doRefresh();
 
-      // Verificación explícita de la última fila, SOLO cuando el cursor ya
-      // corresponde al mes actual. Un cursor de otro mes es un rollover (no una
-      // disparidad) y no debe bloquear; el cursor ausente ya quedó poblado por el
-      // doRefresh de arriba.
+      // Explicit last-row check, ONLY when the cursor already points at the
+      // current month. A cursor from another month is a rollover (not a
+      // disparity) and must not block; an absent cursor was already populated by
+      // the doRefresh above.
       const mesActual = mesDe(deps.now().toISOString());
       const cursorActual = await deps.local.getSyncCursor();
       if (cursorActual && cursorActual.mes === mesActual) {
+        // Intentional TOCTOU re-check: this re-reads the current-month tab (distinct
+        // from doRefresh's own read) to confirm the last row right before writing.
         const filasActuales = await deps.sheets.readTab(spreadsheetId, movimientosTab(mesActual));
         if (filasActuales.length !== cursorActual.lastRow) {
           throw new Error(
