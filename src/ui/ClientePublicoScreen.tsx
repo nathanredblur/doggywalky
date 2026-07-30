@@ -162,7 +162,7 @@ export function ClientePublicoScreen() {
                   enMora ? "bg-mora/10 text-mora" : "bg-al-dia/10 text-al-dia"
                 }`}
               >
-                {enMora ? "mora" : "al día"}
+                {enMora ? "Debe horas" : "Saldo a favor"}
               </span>
             </div>
           </section>

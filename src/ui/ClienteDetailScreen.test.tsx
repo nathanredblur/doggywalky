@@ -104,7 +104,7 @@ describe("ClienteDetailScreen — info", () => {
     await waitFor(() => expect(screen.getByText("Ana García")).toBeInTheDocument());
 
     expect(screen.getByLabelText(/saldo de Ana García/i)).toHaveTextContent("5");
-    expect(screen.getByLabelText(/estado de Ana García/i)).toHaveTextContent("al día");
+    expect(screen.getByLabelText(/estado de Ana García/i)).toHaveTextContent("Saldo a favor");
   });
 
   it("shows dogs for the client", async () => {

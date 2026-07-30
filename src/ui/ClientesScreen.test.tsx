@@ -90,7 +90,7 @@ describe("ClientesScreen — list", () => {
     // Saldo shown
     expect(screen.getByText(/3/)).toBeInTheDocument();
     // Estado: al_dia label (accessible)
-    expect(screen.getByLabelText(/estado.*Ana García/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/estado.*Ana García/i)).toHaveTextContent("Saldo a favor");
   });
 
   it("shows mora indicator for client with negative balance", async () => {
@@ -106,8 +106,8 @@ describe("ClientesScreen — list", () => {
 
     renderClientes(store, outbox);
     await waitFor(() => expect(screen.getByText("Juan Mora")).toBeInTheDocument());
-    // The estado span (not the client name) should say "mora"
-    expect(screen.getByLabelText(/estado de Juan Mora/i)).toHaveTextContent("mora");
+    // The estado span (not the client name) should say "Debe horas"
+    expect(screen.getByLabelText(/estado de Juan Mora/i)).toHaveTextContent("Debe horas");
   });
 
   it("navigates to /clientes/:id when client row is clicked", async () => {

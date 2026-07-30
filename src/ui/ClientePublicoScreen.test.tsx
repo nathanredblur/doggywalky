@@ -67,7 +67,7 @@ describe("ClientePublicoScreen — success", () => {
     await waitFor(() => expect(screen.getByText("Ana García")).toBeInTheDocument());
 
     expect(screen.getByText(/3\.5/)).toBeInTheDocument();
-    expect(screen.getByText(/al día/i)).toBeInTheDocument();
+    expect(screen.getByText(/saldo a favor/i)).toBeInTheDocument();
   });
 
   it("shows movimientos recientes", async () => {
@@ -133,7 +133,7 @@ describe("ClientePublicoScreen — success", () => {
 
     renderPublico("file-mora");
     await waitFor(() => expect(screen.getByText("Ana García")).toBeInTheDocument());
-    expect(screen.getByText(/mora/i)).toBeInTheDocument();
+    expect(screen.getByText(/debe horas/i)).toBeInTheDocument();
   });
 
   it("fetches from the correct Drive media URL", async () => {

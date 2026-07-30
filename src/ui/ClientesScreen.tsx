@@ -146,7 +146,7 @@ export function ClientesScreen() {
                       data-estado={estado}
                       className={`text-xs font-medium ${enMora ? "text-mora" : "text-al-dia"}`}
                     >
-                      {enMora ? "mora" : "al día"}
+                      {enMora ? "Debe horas" : "Saldo a favor"}
                     </span>
                   </span>
                 </button>
