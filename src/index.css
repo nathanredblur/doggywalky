@@ -74,6 +74,16 @@
       active:bg-surface-strong disabled:border-border-strong
       disabled:text-muted-soft disabled:bg-canvas;
   }
+
+  .btn-danger {
+    @apply inline-flex h-12 items-center justify-center rounded-sm px-6
+      text-base font-medium leading-tight transition-colors
+      focus-visible:outline-2 focus-visible:outline-offset-2
+      focus-visible:outline-ink disabled:cursor-not-allowed
+      border border-error bg-canvas text-error hover:bg-error hover:text-on-primary
+      active:bg-error-hover active:text-on-primary disabled:border-border-strong
+      disabled:text-muted-soft disabled:bg-canvas;
+  }
 }
 
 /* Minimal base: white canvas, ink text, Inter, sensible line-height. */

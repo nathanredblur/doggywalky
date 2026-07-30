@@ -689,6 +689,7 @@ describe("ClienteDetailScreen — activar/desactivar", () => {
       creadoEn: BASE_TIME.toISOString(),
     });
 
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
     const user = userEvent.setup();
     renderDetail(store, outbox, "c1");
 
@@ -698,5 +699,33 @@ describe("ClienteDetailScreen — activar/desactivar", () => {
     expect(screen.getByRole("button", { name: /activar cliente/i })).toBeInTheDocument();
     const guardado = await store.getCliente("c1");
     expect(guardado?.activo).toBe(false);
+
+    confirmSpy.mockRestore();
+  });
+
+  it("Desactivar pide confirmación y solo desactiva al confirmar", async () => {
+    const { store, outbox } = await makeStore();
+    await store.putCliente({
+      id: "c1",
+      nombre: "Ana García",
+      activo: true,
+      creadoEn: BASE_TIME.toISOString(),
+    });
+
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(false);
+    const user = userEvent.setup();
+    renderDetail(store, outbox, "c1");
+
+    await user.click(await screen.findByRole("button", { name: /desactivar cliente/i }));
+    expect(confirmSpy).toHaveBeenCalled();
+    expect((await store.getCliente("c1"))?.activo).toBe(true);
+
+    confirmSpy.mockReturnValue(true);
+    await user.click(screen.getByRole("button", { name: /desactivar cliente/i }));
+    await waitFor(async () =>
+      expect((await store.getCliente("c1"))?.activo).toBe(false),
+    );
+
+    confirmSpy.mockRestore();
   });
 });

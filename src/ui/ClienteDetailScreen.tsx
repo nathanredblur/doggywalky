@@ -484,7 +484,11 @@ function AccionesSection(props: AccionesSectionProps) {
         <Button type="button" variant="secondary" onClick={props.onEditar}>
           Editar
         </Button>
-        <Button type="button" variant="secondary" onClick={props.onToggleActivo}>
+        <Button
+          type="button"
+          variant={activo ? "danger" : "secondary"}
+          onClick={props.onToggleActivo}
+        >
           {activo ? "Desactivar cliente" : "Activar cliente"}
         </Button>
       </div>
@@ -733,7 +737,15 @@ function ClienteDetailContent({ cliente, onShare }: ClienteDetailContentProps) {
         onShare={() => void shareCtl.compartir()}
         onCopiar={(link) => void shareCtl.copiar(link)}
         onEditar={() => void navigate(`/clientes/${clienteId}/editar`)}
-        onToggleActivo={() => void editarCliente({ ...cliente, activo: !cliente.activo })}
+        onToggleActivo={() => {
+          if (
+            cliente.activo &&
+            !window.confirm(`¿Desactivar a ${cliente.nombre}? Podrás reactivarlo luego.`)
+          ) {
+            return;
+          }
+          void editarCliente({ ...cliente, activo: !cliente.activo });
+        }}
       />
     </div>
   );

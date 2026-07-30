@@ -2,7 +2,7 @@ import { motion, useReducedMotion } from "motion/react";
 import type { HTMLMotionProps } from "motion/react";
 import type { ReactNode } from "react";
 
-type ButtonVariant = "primary" | "secondary";
+type ButtonVariant = "primary" | "secondary" | "danger";
 
 interface ButtonProps extends HTMLMotionProps<"button"> {
   variant?: ButtonVariant;
@@ -13,6 +13,7 @@ interface ButtonProps extends HTMLMotionProps<"button"> {
 const VARIANT_CLASS: Record<ButtonVariant, string> = {
   primary: "btn-primary",
   secondary: "btn-secondary",
+  danger: "btn-danger",
 };
 
 /**
