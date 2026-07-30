@@ -137,6 +137,33 @@ describe("AjustesScreen — cerrar sesión", () => {
   });
 });
 
+describe("AjustesScreen — sincronizar ahora", () => {
+  it("Sincronizar ahora llama sincronizarAhora y muestra confirmación", async () => {
+    const pushPending = vi.fn().mockResolvedValue(undefined);
+    const refresh = vi.fn().mockResolvedValue(undefined);
+    const sync = makeFakeSync({ pushPending, refresh });
+    const user = userEvent.setup();
+    await renderAjustes({ sync });
+
+    await user.click(screen.getByRole("button", { name: /sincronizar ahora/i }));
+
+    await waitFor(() => expect(pushPending).toHaveBeenCalledOnce());
+    expect(refresh).toHaveBeenCalled();
+    expect(await screen.findByText(/sincronizado ✓/i)).toBeInTheDocument();
+  });
+
+  it("muestra un alert cuando la sincronización falla", async () => {
+    const pushPending = vi.fn().mockRejectedValue(new Error("Sin conexión"));
+    const sync = makeFakeSync({ pushPending });
+    const user = userEvent.setup();
+    await renderAjustes({ sync });
+
+    await user.click(screen.getByRole("button", { name: /sincronizar ahora/i }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/sin conexión/i);
+  });
+});
+
 describe("AjustesScreen — reconstruir caché", () => {
   it("renders the sync section heading and rebuild button", async () => {
     await renderAjustes();

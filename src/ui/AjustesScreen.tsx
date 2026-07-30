@@ -28,9 +28,11 @@ interface AjustesScreenProps {
 }
 
 export function AjustesScreen({ onSignOut }: AjustesScreenProps) {
-  const { reconstruirCache } = useAppState();
+  const { reconstruirCache, sincronizarAhora } = useAppState();
   const [rebuildStatus, setRebuildStatus] = useState<RebuildStatus>("idle");
   const [rebuildError, setRebuildError] = useState<string>("");
+  const [syncStatus, setSyncStatus] = useState<RebuildStatus>("idle");
+  const [syncError, setSyncError] = useState<string>("");
   const [showAbout, setShowAbout] = useState(false);
   const [mensaje, setMensaje] = useState(getMensajeWhatsApp);
   const [mensajeGuardado, setMensajeGuardado] = useState(false);
@@ -40,6 +42,18 @@ export function AjustesScreen({ onSignOut }: AjustesScreenProps) {
     setMensajeWhatsApp(mensaje);
     setMensaje(getMensajeWhatsApp());
     setMensajeGuardado(true);
+  }
+
+  async function handleSincronizar() {
+    setSyncStatus("working");
+    setSyncError("");
+    try {
+      await sincronizarAhora();
+      setSyncStatus("done");
+    } catch (err) {
+      setSyncError(err instanceof Error ? err.message : String(err));
+      setSyncStatus("error");
+    }
   }
 
   async function handleReconstruir() {
@@ -104,6 +118,30 @@ export function AjustesScreen({ onSignOut }: AjustesScreenProps) {
       <section aria-label="Sincronización" className="mt-6 border-t border-hairline pt-4">
         <h2 className={SECTION_HEADER_CLASS}>Sincronización</h2>
         <div className="mt-3">
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() => void handleSincronizar()}
+            disabled={syncStatus === "working"}
+          >
+            {syncStatus === "working" ? "Sincronizando…" : "Sincronizar ahora"}
+          </Button>
+        </div>
+        {syncStatus === "done" && (
+          <p role="status" className="mt-2 text-sm font-medium text-al-dia">
+            Sincronizado ✓
+          </p>
+        )}
+        {syncStatus === "error" && (
+          <p role="alert" className="mt-2 text-sm font-medium text-error">
+            No se pudo sincronizar: {syncError}
+          </p>
+        )}
+        <p className={`mt-2 ${HELP_TEXT_CLASS}`}>
+          Envía los cambios pendientes al Sheet y descarga los últimos datos sin borrar la
+          caché local.
+        </p>
+        <div className="mt-4">
           <Button
             type="button"
             variant="secondary"

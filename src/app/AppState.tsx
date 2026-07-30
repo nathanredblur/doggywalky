@@ -105,6 +105,7 @@ export interface AppStateContextValue extends Omit<AppStateData, "todosMovimient
   ): Promise<void>;
   anularMovimiento(movId: string): Promise<void>;
   reconstruirCache(): Promise<void>;
+  sincronizarAhora(): Promise<void>;
 }
 
 const AppStateContext = createContext<AppStateContextValue | null>(null);
@@ -415,6 +416,13 @@ export function AppStateProvider({
     posthog.capture("cache_rebuilt");
   }, [sync, reloadState]);
 
+  const sincronizarAhora = useCallback(async (): Promise<void> => {
+    await sync.pushPending();
+    await sync.refresh();
+    await reloadState();
+    posthog.capture("manual_sync");
+  }, [sync, reloadState]);
+
   const value: AppStateContextValue = {
     clientes: state.clientes,
     mascotas: state.mascotas,
@@ -432,6 +440,7 @@ export function AppStateProvider({
     editarMovimiento,
     anularMovimiento,
     reconstruirCache,
+    sincronizarAhora,
   };
 
   return <AppStateContext.Provider value={value}>{children}</AppStateContext.Provider>;
