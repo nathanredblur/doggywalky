@@ -366,7 +366,8 @@ function DetalleHeader({
             aria-label="Editar cliente"
             onClick={onEditar}
             className="inline-flex size-9 shrink-0 items-center justify-center rounded-full
-              text-muted transition-colors hover:bg-surface-soft hover:text-ink"
+              text-muted transition-colors hover:bg-surface-soft hover:text-ink
+              focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
           >
             <EditIcon />
           </button>
@@ -391,7 +392,7 @@ function DetalleHeader({
       </div>
       {enlacesWhatsApp.length === 0 && (
         <p className="mt-1 text-[13px] text-muted">
-          Sin teléfono. Usa Editar para agregar uno y habilitar WhatsApp.
+          Sin teléfono. Usa el lápiz de arriba para agregar uno y habilitar WhatsApp.
         </p>
       )}
       {algunoIncompleto && (
