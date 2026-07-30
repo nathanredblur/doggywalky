@@ -3,6 +3,7 @@ import { useParams, useNavigate } from "react-router-dom";
 import { motion, useReducedMotion } from "motion/react";
 import { useAppState } from "@/app/AppState";
 import { Button } from "@/ui/components/Button";
+import { EditIcon } from "@/ui/components/Icons";
 import { listItemVariants, reducedListItemVariants, listStagger } from "@/ui/motion";
 import { esPaseoActivo } from "@/domain/paseos";
 import { formatearFecha } from "@/domain/fecha";
@@ -323,6 +324,7 @@ interface DetalleHeaderProps {
   activo: boolean;
   enlacesWhatsApp: EnlaceWhatsAppUI[];
   onVolver: () => void;
+  onEditar: () => void;
 }
 
 function DetalleHeader({
@@ -333,6 +335,7 @@ function DetalleHeader({
   activo,
   enlacesWhatsApp,
   onVolver,
+  onEditar,
 }: DetalleHeaderProps) {
   const algunoIncompleto = enlacesWhatsApp.some((e) => e.incompleto);
   return (
@@ -358,6 +361,15 @@ function DetalleHeader({
               Inactivo
             </span>
           )}
+          <button
+            type="button"
+            aria-label="Editar cliente"
+            onClick={onEditar}
+            className="inline-flex size-9 shrink-0 items-center justify-center rounded-full
+              text-muted transition-colors hover:bg-surface-soft hover:text-ink"
+          >
+            <EditIcon />
+          </button>
         </div>
         {enlacesWhatsApp.length > 0 && (
           <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
@@ -460,7 +472,6 @@ interface AccionesSectionProps {
   onAgregarHoras: () => void;
   onShare: () => void;
   onCopiar: (link: string) => void;
-  onEditar: () => void;
   onToggleActivo: () => void;
 }
 
@@ -480,9 +491,6 @@ function AccionesSection(props: AccionesSectionProps) {
           disabled={share.status === "sharing"}
         >
           {share.status === "sharing" ? "Compartiendo…" : "Compartir link"}
-        </Button>
-        <Button type="button" variant="secondary" onClick={props.onEditar}>
-          Editar
         </Button>
         <Button
           type="button"
@@ -701,6 +709,7 @@ function ClienteDetailContent({ cliente, onShare }: ClienteDetailContentProps) {
         activo={cliente.activo}
         enlacesWhatsApp={enlacesWhatsApp}
         onVolver={() => void navigate("/clientes")}
+        onEditar={() => void navigate(`/clientes/${clienteId}/editar`)}
       />
 
       <MascotasSection
@@ -736,7 +745,6 @@ function ClienteDetailContent({ cliente, onShare }: ClienteDetailContentProps) {
         onAgregarHoras={() => void navigate(`/clientes/${clienteId}/agregar-horas`)}
         onShare={() => void shareCtl.compartir()}
         onCopiar={(link) => void shareCtl.copiar(link)}
-        onEditar={() => void navigate(`/clientes/${clienteId}/editar`)}
         onToggleActivo={() => {
           if (
             cliente.activo &&

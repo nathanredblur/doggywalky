@@ -257,7 +257,7 @@ describe("ClienteDetailScreen — actions", () => {
     await waitFor(() => expect(screen.getByText("Agregar horas")).toBeInTheDocument());
   });
 
-  it("Editar button navigates to the edit route", async () => {
+  it("el header expone un botón de editar que navega a la ruta de edición", async () => {
     const { store, outbox } = await makeStore();
     await store.putCliente({ id: "c1", nombre: "Ana García", activo: true, creadoEn: BASE_TIME.toISOString() });
 
@@ -265,9 +265,19 @@ describe("ClienteDetailScreen — actions", () => {
     renderDetail(store, outbox, "c1");
 
     await waitFor(() => expect(screen.getByText("Ana García")).toBeInTheDocument());
-    await user.click(screen.getByRole("button", { name: /^editar$/i }));
+    await user.click(screen.getByRole("button", { name: /editar cliente/i }));
 
     await waitFor(() => expect(screen.getByText("Editar cliente")).toBeInTheDocument());
+  });
+
+  it("Acciones ya no tiene un botón 'Editar' de ancho completo", async () => {
+    const { store, outbox } = await makeStore();
+    await store.putCliente({ id: "c1", nombre: "Ana García", activo: true, creadoEn: BASE_TIME.toISOString() });
+
+    renderDetail(store, outbox, "c1");
+
+    await waitFor(() => expect(screen.getByText("Ana García")).toBeInTheDocument());
+    expect(screen.queryByRole("button", { name: /^editar$/i })).not.toBeInTheDocument();
   });
 });
 
