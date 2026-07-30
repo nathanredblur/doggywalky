@@ -9,11 +9,6 @@ interface ClienteFormState {
   nombre: string;
 }
 
-interface MascotaFormState {
-  clienteId: string;
-  nombre: string;
-}
-
 const FIELD_LABEL_CLASS = "text-sm font-medium text-body";
 const FIELD_INPUT_CLASS =
   "w-full rounded-sm border border-hairline px-3 py-2.5 text-base text-ink " +
@@ -56,73 +51,14 @@ function NuevoClienteForm({ form, onChange, onSubmit, onCancel }: ClienteFormPro
   );
 }
 
-interface MascotaFormProps {
-  form: MascotaFormState;
-  clientes: { id: string; nombre: string }[];
-  onChange: (updater: (prev: MascotaFormState) => MascotaFormState) => void;
-  onSubmit: (e: React.FormEvent) => void;
-  onCancel: () => void;
-}
-
-function NuevaMascotaForm({ form, clientes, onChange, onSubmit, onCancel }: MascotaFormProps) {
-  return (
-    <form onSubmit={onSubmit} className="mt-4 flex flex-col gap-3">
-      <h2 className="text-base font-semibold text-ink">Nueva mascota</h2>
-      <div className="flex flex-col gap-1.5">
-        <label className={FIELD_LABEL_CLASS} htmlFor="mascota-cliente">
-          Cliente
-        </label>
-        <select
-          id="mascota-cliente"
-          className={FIELD_INPUT_CLASS}
-          value={form.clienteId}
-          onChange={(e) => onChange((prev) => ({ ...prev, clienteId: e.target.value }))}
-          required
-        >
-          <option value="">Seleccionar cliente…</option>
-          {clientes.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.nombre}
-            </option>
-          ))}
-        </select>
-      </div>
-      <div className="flex flex-col gap-1.5">
-        <label className={FIELD_LABEL_CLASS} htmlFor="mascota-nombre">
-          Nombre de la mascota
-        </label>
-        <input
-          id="mascota-nombre"
-          type="text"
-          className={FIELD_INPUT_CLASS}
-          value={form.nombre}
-          onChange={(e) => onChange((prev) => ({ ...prev, nombre: e.target.value }))}
-          required
-        />
-      </div>
-      <div className="flex gap-3">
-        <Button type="submit" className="flex-1">
-          Guardar mascota
-        </Button>
-        <Button type="button" variant="secondary" className="flex-1" onClick={onCancel}>
-          Cancelar
-        </Button>
-      </div>
-    </form>
-  );
-}
-
 export function ClientesScreen() {
-  const { clientes, mascotas, saldoDe, estadoDe, agregarCliente, agregarMascota } = useAppState();
+  const { clientes, mascotas, saldoDe, estadoDe, agregarCliente } = useAppState();
   const navigate = useNavigate();
   const reduce = useReducedMotion() ?? false;
   const listVariants = reduce ? reducedListItemVariants : listItemVariants;
 
   const [showClienteForm, setShowClienteForm] = useState(false);
   const [clienteForm, setClienteForm] = useState<ClienteFormState>({ nombre: "" });
-
-  const [showMascotaForm, setShowMascotaForm] = useState(false);
-  const [mascotaForm, setMascotaForm] = useState<MascotaFormState>({ clienteId: "", nombre: "" });
 
   // Inactive clients sink to the bottom; toSorted is stable so order is
   // otherwise preserved within each group.
@@ -136,18 +72,6 @@ export function ClientesScreen() {
     await agregarCliente({ nombre: clienteForm.nombre.trim(), activo: true });
     setClienteForm({ nombre: "" });
     setShowClienteForm(false);
-  }
-
-  async function handleGuardarMascota(e: React.FormEvent) {
-    e.preventDefault();
-    if (!mascotaForm.clienteId || !mascotaForm.nombre.trim()) return;
-    await agregarMascota({
-      clienteId: mascotaForm.clienteId,
-      nombre: mascotaForm.nombre.trim(),
-      activa: true,
-    });
-    setMascotaForm({ clienteId: "", nombre: "" });
-    setShowMascotaForm(false);
   }
 
   return (
@@ -233,13 +157,10 @@ export function ClientesScreen() {
       </section>
 
       <section aria-label="Acciones">
-        {!showClienteForm && !showMascotaForm && (
+        {!showClienteForm && (
           <div className="mt-4 flex gap-3">
             <Button type="button" variant="secondary" onClick={() => setShowClienteForm(true)}>
               Agregar cliente
-            </Button>
-            <Button type="button" variant="secondary" onClick={() => setShowMascotaForm(true)}>
-              Agregar mascota
             </Button>
           </div>
         )}
@@ -252,19 +173,6 @@ export function ClientesScreen() {
             onCancel={() => {
               setClienteForm({ nombre: "" });
               setShowClienteForm(false);
-            }}
-          />
-        )}
-
-        {showMascotaForm && (
-          <NuevaMascotaForm
-            form={mascotaForm}
-            clientes={clientes}
-            onChange={setMascotaForm}
-            onSubmit={(e) => void handleGuardarMascota(e)}
-            onCancel={() => {
-              setMascotaForm({ clienteId: "", nombre: "" });
-              setShowMascotaForm(false);
             }}
           />
         )}

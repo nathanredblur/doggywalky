@@ -154,23 +154,16 @@ describe("ClientesScreen — crear cliente", () => {
 });
 
 describe("ClientesScreen — agregar mascota", () => {
-  it("adding a dog for an existing client persists it", async () => {
+  it("no ofrece agregar mascota (se hace desde la vista de cliente)", async () => {
     const { store, outbox } = await makeStore();
     await store.putCliente({ id: "c1", nombre: "Ana García", activo: true, creadoEn: BASE_TIME.toISOString() });
 
-    const user = userEvent.setup();
     renderClientes(store, outbox);
     await waitFor(() => expect(screen.getByText("Ana García")).toBeInTheDocument());
 
-    await user.click(screen.getByRole("button", { name: /agregar mascota/i }));
-    const clienteSelect = await screen.findByLabelText(/^cliente$/i);
-    await user.selectOptions(clienteSelect, "c1");
-    const nombreInput = screen.getByLabelText(/nombre de la mascota/i);
-    await user.type(nombreInput, "Perro Nuevo");
-    await user.click(screen.getByRole("button", { name: /^guardar mascota$/i }));
-
-    const mascotas = await store.getMascotas();
-    expect(mascotas.some((m) => m.nombre === "Perro Nuevo")).toBe(true);
+    expect(
+      screen.queryByRole("button", { name: /agregar mascota/i }),
+    ).not.toBeInTheDocument();
   });
 });
 
